@@ -1,0 +1,77 @@
+{{ header }}{{ column_left }}
+<div id="content">
+  <div class="page-header">
+    <div class="container-fluid">
+      <h1>{{ heading_title }}</h1>
+      <ol class="breadcrumb">
+        {% for crumb in breadcrumbs %}<li class="breadcrumb-item"><a href="{{ crumb.href }}">{{ crumb.text }}</a></li>{% endfor %}
+      </ol>
+    </div>
+  </div>
+  <div class="container-fluid" id="ocn-filters-editor">
+    <div class="filters-actions">
+      {% if can_modify %}
+        <span class="me-auto text-warning" data-unsaved hidden>{{ text_unsaved }}</span>
+        <button type="button" class="btn btn-light" data-settings-reset data-confirm="{{ text_settings_reset|escape('html_attr') }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ button_settings_reset }}</button>
+      {% endif %}
+      <a class="btn btn-light" data-back href="{{ back }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ button_editor_back }}</a>
+      {% if can_modify %}
+        <button type="submit" form="form-module" class="btn btn-outline-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> {{ button_save }}</button>
+        <button type="submit" form="form-module" class="btn btn-primary" data-close><i class="fa-solid fa-check" aria-hidden="true"></i> {{ button_save_close }}</button>
+      {% endif %}
+    </div>
+    <form id="form-module" class="card" action="{{ save }}" method="post" data-failure="{{ error_request }}">
+      <div class="filters-tabs nav nav-tabs" role="tablist" aria-label="{{ text_edit }}">
+        {% for tab in can_modify ? ['general','settings_history','settings_backups','version'] : ['general','version'] %}
+          <button type="button" id="filters-tab-{{ tab }}" class="nav-link{% if loop.first %} active{% endif %}" role="tab" data-tab="{{ tab }}" data-bs-toggle="tab" data-bs-target="#filters-{{ tab }}" aria-controls="filters-{{ tab }}" aria-selected="{{ loop.first ? 'true' : 'false' }}">{{ _context['tab_' ~ tab] }}</button>
+        {% endfor %}
+      </div>
+      <div role="status" hidden data-message></div>
+      <div class="tab-content card-body">
+        <section class="tab-pane active" id="filters-general" role="tabpanel" aria-labelledby="filters-tab-general" tabindex="0">
+          <fieldset{% if not can_modify %} disabled{% endif %}>
+            <div class="filters-intro">
+              <div class="form-check form-switch form-switch-lg mb-0">
+                <input type="hidden" name="module_filters_status" value="0"/>
+                <input type="checkbox" role="switch" name="module_filters_status" id="input-status" value="1" class="form-check-input"{% if settings.module_filters_status %} checked{% endif %}/>
+                <label for="input-status" class="form-check-label fw-semibold">{{ entry_status }}</label>
+              </div>
+              <div class="form-text">{{ text_shared }}</div>
+            </div>
+            <h2>{{ text_groups }}</h2>
+            <div class="filters-grid">
+              {% for key in ['price','stock','brand','options','attributes','counts'] %}
+                <div class="filters-option">
+                  <div class="form-check form-switch form-switch-lg mb-0">
+                    <input type="hidden" name="module_filters_{{ key }}" value="0"/>
+                    <input type="checkbox" role="switch" class="form-check-input" id="input-{{ key }}" name="module_filters_{{ key }}" value="1" aria-describedby="help-{{ key }}"{% if settings['module_filters_' ~ key] %} checked{% endif %}/>
+                    <label class="form-check-label fw-semibold" for="input-{{ key }}">{{ _context['entry_' ~ key] }}</label>
+                  </div>
+                  <div class="form-text" id="help-{{ key }}">{{ _context['help_' ~ key] }}</div>
+                </div>
+              {% endfor %}
+            </div>
+          </fieldset>
+          <div class="filters-placement">
+            <div>
+              <h2>{{ text_placement }}</h2>
+              <p class="mb-0">{{ text_layouts }}</p>
+            </div>
+            {% if layouts %}<a class="btn btn-outline-primary" href="{{ layouts }}">{{ button_layouts }} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>{% endif %}
+          </div>
+        </section>
+        {% if can_modify %}
+          <section class="tab-pane" role="tabpanel" id="filters-settings_history" aria-labelledby="filters-tab-settings_history" tabindex="0" hidden
+                   data-settings-history data-url="{{ settings_history_url }}" data-kind="filters" data-id="0" data-labels="{{ history_labels|escape('html_attr') }}"></section>
+          <section class="tab-pane" role="tabpanel" id="filters-settings_backups" aria-labelledby="filters-tab-settings_backups" tabindex="0" data-settings-backups hidden></section>
+        {% endif %}
+        <section class="tab-pane" id="filters-version" role="tabpanel" aria-labelledby="filters-tab-version" tabindex="0">{{ version_panel }}</section>
+      </div>
+    </form>
+  </div>
+</div>
+{% if can_modify %}
+<script src="../extension/ocn_filters/admin/view/javascript/kit/settings-history.js?v={{ settings_history_revision }}" defer></script>
+<script src="../extension/ocn_filters/admin/view/javascript/filters.js?v={{ script_revision }}" defer></script>
+{% endif %}
+{{ footer }}

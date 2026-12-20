@@ -1,0 +1,63 @@
+#ocn-filters-editor {
+  --filters-edge: var(--bs-border-color, #dce2eb);
+  --filters-tint: var(--bs-tertiary-bg, #f7f9fb);
+  padding-bottom: 2rem;
+  overflow-wrap: anywhere;
+}
+#ocn-filters-editor [hidden] { display: none !important; }
+#ocn-filters-editor .filters-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: .5rem;
+  margin-bottom: 1rem;
+}
+#ocn-filters-editor .card { border-radius: .875rem; overflow: hidden; }
+#ocn-filters-editor .filters-tabs { margin: 0; gap: .25rem; padding-inline: .75rem; }
+#ocn-filters-editor .filters-tabs .nav-link {
+  margin: 0;
+  padding: 1rem .85rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+}
+#ocn-filters-editor .filters-tabs .nav-link.active {
+  color: var(--bs-primary);
+  border-color: currentColor;
+  font-weight: 600;
+}
+#ocn-filters-editor .card-body { padding: clamp(1rem, 2.5vw, 2rem); }
+#ocn-filters-editor [data-message] { margin: 1rem 1rem 0; }
+#ocn-filters-editor h2 { font-size: 1.1rem; font-weight: 600; margin-bottom: .85rem; }
+#ocn-filters-editor .filters-intro { margin-bottom: 1.5rem; }
+#ocn-filters-editor .form-check { display: flex; align-items: center; gap: .65rem; }
+#ocn-filters-editor .form-check-input { flex-shrink: 0; margin-top: 0; }
+#ocn-filters-editor .form-check-label { font-size: 1rem; }
+#ocn-filters-editor .filters-intro .form-check-label { font-size: 1.1rem; }
+#ocn-filters-editor .form-text { margin-top: .5rem; }
+#ocn-filters-editor .filters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: .875rem;
+}
+#ocn-filters-editor .filters-option {
+  padding: 1rem;
+  border: 1px solid var(--filters-edge);
+  border-radius: .65rem;
+}
+#ocn-filters-editor .filters-placement {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  padding: 1.25rem;
+  background: var(--filters-tint);
+  border-radius: .65rem;
+}
+#ocn-filters-editor .filters-placement > div { flex: 1 1 30rem; }
+#ocn-filters-editor .filters-placement p { max-width: 85ch; }
+@media (max-width: 575px) {
+  #ocn-filters-editor .filters-tabs .nav-link { padding: .7rem .45rem; }
+}

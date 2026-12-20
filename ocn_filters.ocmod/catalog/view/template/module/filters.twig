@@ -1,0 +1,51 @@
+<section class="ocf" data-ocf aria-label="{{ title|e }}">
+  <button class="ocf-open" type="button" aria-haspopup="dialog"><i class="fa-solid fa-sliders"></i> {{ title }}{% if chips %} ({{ chips|length }}){% endif %}<span>{{ found }} · {{ total }}</span></button>
+  <dialog aria-labelledby="ocf-heading"></dialog>
+  <form action="index.php" method="get" class="ocf-form">
+    <input type="hidden" name="route" value="{{ page }}"/>
+    {% for key, value in params %}<input type="hidden" name="{{ key }}" value="{{ value|e }}"/>{% endfor %}
+    <div class="ocf-head">
+      <strong id="ocf-heading"><i class="fa-solid fa-sliders" aria-hidden="true"></i> {{ title }}</strong>
+      <span class="ocf-summary" role="status">{{ found }} · <b data-total>{{ total }}</b></span>
+      <button class="ocf-close" type="button" aria-label="{{ close }}"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="ocf-grid">
+      {% if enabled.price or enabled.stock %}
+        <div class="ocf-main">
+          {% if enabled.price %}
+            <strong>{{ price }} · {{ currency|e }}</strong>
+            <div class="ocf-range">
+              {% for field, label in {min:from,max:to} %}
+                <label>{{ label }}<input type="number" inputmode="decimal" min="0" step="any" name="ocf_{{ field }}" value="{{ selection[field] }}" placeholder="{{ facets[field] }}"/></label>
+              {% endfor %}
+            </div>
+          {% endif %}
+          {% if enabled.stock %}
+            <label class="ocf-option"><input type="checkbox" name="ocf_stock" value="1"{% if selection.stock %} checked{% endif %}/><span>{{ stock }}</span>{% if enabled.counts %}<small>{{ facets.stock_count }}</small>{% endif %}</label>
+          {% endif %}
+        </div>
+      {% endif %}
+      {% for group in facets.groups %}
+        <div class="ocf-group" role="group" aria-label="{{ group.name|e }}">
+          <strong>{{ group.name|e }}</strong>
+          <div class="ocf-values">
+            {% for value in group.values %}
+              <label class="ocf-option"><input type="checkbox" name="ocf_{{ group.key }}[]" value="{{ value.id }}"{% if value.selected %} checked{% elseif not value.count %} disabled{% endif %}/><span>{{ value.name|e }}</span>{% if enabled.counts %}<small>{{ value.count }}</small>{% endif %}</label>
+            {% endfor %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+    <div class="ocf-foot">
+      <a class="ocf-reset" href="{{ reset }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ clear }}</a>
+      <button class="ocf-apply" type="submit">{{ apply }}{% if enabled.counts %} · <span data-total>{{ total }}</span>{% endif %}</button>
+    </div>
+  </form>
+  {% if chips %}
+    <nav class="ocf-chips" aria-label="{{ title }}">
+      {% for chip in chips %}<a href="{{ chip.href }}" aria-label="{{ remove }} {{ chip.text|e }}">{{ chip.text|e }} <i class="fa-solid fa-xmark" aria-hidden="true"></i></a>{% endfor %}
+      <a class="ocf-reset" href="{{ reset }}">{{ clear }}</a>
+    </nav>
+  {% endif %}
+  {% if not total %}<p class="ocf-empty">{{ empty }}</p>{% endif %}
+</section>
