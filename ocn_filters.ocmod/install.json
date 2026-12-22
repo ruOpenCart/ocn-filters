@@ -2,8 +2,8 @@
   "name": "OCN: Advanced Filters",
   "description": "Фильтрация по цене, наличию, производителям, опциям и характеристикам в категориях и поиске OpenCart.",
   "code": "ocn_filters",
-  "version": "1.0.1-beta.1",
-  "ocn_schema": {"format": 1, "from": ["1.0.0"], "tables": []},
+  "version": "1.0.1-beta.2",
+  "ocn_schema": {"format": 1, "from": ["1.0.0", "1.0.1-beta.1"], "tables": []},
   "author": "OCN",
   "link": "https://github.com/ruOpenCart/ocn-filters",
   "compatibility": {
@@ -14,6 +14,10 @@
     "php_min": "8.1"
   },
   "ocn": {
+    "notice": {
+      "ru-ru": "Ошибки в настройках фильтров могут скрыть товары в каталоге.",
+      "en-gb": "Incorrect filters can hide products in the catalogue."
+    },
     "release": {
       "repository": "ruOpenCart/ocn-filters",
       "asset": "ocn_filters.ocmod.zip"

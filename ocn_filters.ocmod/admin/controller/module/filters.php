@@ -102,6 +102,7 @@ class Filters extends \Opencart\System\Engine\Controller {
 		$data['script_revision'] = filemtime($view . 'javascript/filters.js');
 		$data['settings_history_revision'] = filemtime($view . 'javascript/kit/settings-history.js');
 
+		$data['ocn_notice'] = (require DIR_EXTENSION . 'ocn_filters/system/library/kit/notice.php')((string)$this->config->get('config_language_admin'));
 		$data['header'] = $this->load->controller('common/header');
 		$data['column_left'] = $this->load->controller('common/column_left');
 		$data['footer'] = $this->load->controller('common/footer');
