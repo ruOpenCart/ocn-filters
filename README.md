@@ -10,7 +10,7 @@
 >
 > Incorrect filters can hide products in the catalogue. Test the action on a test store first. Proceed on a live store only if you understand the consequences. Make an independent backup of the files and database before any destructive action.
 
-[Версия 1.0.0](CHANGELOG.md) · OpenCart 4.1.0.4 · PHP от 8.1 · `ocn_filters.ocmod.zip`
+[Версия 1.0.1](CHANGELOG.md) · OpenCart 4.1.0.4 · PHP от 8.1 · `ocn_filters.ocmod.zip`
 
 Самостоятельный модуль для категории и поиска OpenCart. Минимум и проверенная версия OpenCart — 4.1.0.4, PHP от 8.1. OCN Kit входит в ZIP. Витрина использует штатную выдачу магазина, не требует AI Simple и jQuery.
 
