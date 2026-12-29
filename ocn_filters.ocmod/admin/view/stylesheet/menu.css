@@ -1,0 +1,13 @@
+/* OpenCart increases the space after its chevron on hover. Keep the icon
+   in a separate column even when the translated label needs two lines. */
+#menu-ocn li a:is([href*="ocn_filters/module/filters"],[href*="ocn_filters%2Fmodule%2Ffilters"]) {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 16px;
+  align-items: center;
+  column-gap: 3px;
+  overflow-wrap: anywhere;
+}
+#menu-ocn li a:is([href*="ocn_filters/module/filters"],[href*="ocn_filters%2Fmodule%2Ffilters"])::before {
+  margin-right: 0;
+}
+#menu-ocn li a > i.fa-sliders { justify-self: end; }

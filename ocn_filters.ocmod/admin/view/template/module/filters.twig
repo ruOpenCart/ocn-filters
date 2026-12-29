@@ -11,6 +11,7 @@
   </div>
   <div class="container-fluid" id="ocn-filters-editor">
     <div class="filters-actions">
+      {% if manager %}<a class="btn btn-outline-primary me-auto" data-collections href="{{ collections }}"><i class="fa-solid fa-link me-1" aria-hidden="true"></i> {{ pick_pages }}</a>{% endif %}
       {% if can_modify %}
         <span class="me-auto text-warning" data-unsaved hidden>{{ text_unsaved }}</span>
         <button type="button" class="btn btn-light" data-settings-reset data-confirm="{{ text_settings_reset|escape('html_attr') }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ button_settings_reset }}</button>
@@ -21,16 +22,32 @@
         <button type="submit" form="form-module" class="btn btn-primary" data-close><i class="fa-solid fa-check" aria-hidden="true"></i> {{ button_save_close }}</button>
       {% endif %}
     </div>
-    <form id="form-module" class="card" action="{{ save }}" method="post" data-failure="{{ error_request }}">
+    <form id="form-module" class="card" action="{{ save }}" method="post" data-failure="{{ error_request }}" data-review="{{ text_review_rules|e }}">
+      <input type="hidden" name="revision" value="{{ revision }}"/>
+      <input type="hidden" name="profiles" value="{{ profiles|e }}"/>
+      <div class="d-flex flex-wrap gap-3 p-3">
+        <label class="flex-grow-1">{{ text_store }}
+          <select class="form-select" data-store>
+            {% for store in stores %}<option value="{{ store.href }}"{% if store.store_id == store_id %} selected{% endif %}>{{ store.name|e }} (#{{ store.store_id }})</option>{% endfor %}
+          </select>
+        </label>
+        {% if can_modify %}
+          <label class="flex-grow-1" data-history-scope hidden>{{ text_history_scope }}
+            <select class="form-select" data-history-kind>
+              {% if can_default %}<option value="filters">{{ text_defaults }}</option>{% endif %}
+            </select>
+          </label>
+        {% endif %}
+      </div>
       <div class="filters-tabs nav nav-tabs" role="tablist" aria-label="{{ text_edit }}">
-        {% for tab in can_modify ? ['general','settings_history','settings_backups','version'] : ['general','version'] %}
+        {% for tab in can_modify ? ['general','profiles','settings_history','settings_backups','version'] : ['general','profiles','version'] %}
           <button type="button" id="filters-tab-{{ tab }}" class="nav-link{% if loop.first %} active{% endif %}" role="tab" data-tab="{{ tab }}" data-bs-toggle="tab" data-bs-target="#filters-{{ tab }}" aria-controls="filters-{{ tab }}" aria-selected="{{ loop.first ? 'true' : 'false' }}">{{ _context['tab_' ~ tab] }}</button>
         {% endfor %}
       </div>
       <div role="status" hidden data-message></div>
       <div class="tab-content card-body">
         <section class="tab-pane active" id="filters-general" role="tabpanel" aria-labelledby="filters-tab-general" tabindex="0">
-          <fieldset{% if not can_modify %} disabled{% endif %}>
+          <fieldset{% if not can_default %} disabled{% endif %}>
             <div class="filters-intro">
               <div class="form-check form-switch form-switch-lg mb-0">
                 <input type="hidden" name="module_filters_status" value="0"/>
@@ -41,7 +58,7 @@
             </div>
             <h2>{{ text_groups }}</h2>
             <div class="filters-grid">
-              {% for key in ['price','stock','brand','options','attributes','counts'] %}
+              {% for key in ['price','stock','brand','options','attributes','native','offers','category','warehouse','fresh','rating','reviews','tag','weight','length','width','height','counts'] %}
                 <div class="filters-option">
                   <div class="form-check form-switch form-switch-lg mb-0">
                     <input type="hidden" name="module_filters_{{ key }}" value="0"/>
@@ -61,9 +78,108 @@
             {% if layouts %}<a class="btn btn-outline-primary" href="{{ layouts }}">{{ button_layouts }} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>{% endif %}
           </div>
         </section>
+        <section class="tab-pane" id="filters-profiles" role="tabpanel" aria-labelledby="filters-tab-profiles">
+          <fieldset>
+            <label class="fw-semibold d-block mb-3">{{ text_scope }}
+              <select class="form-select mt-2" data-scope data-locked="{{ locked|e }}">
+                {% for id in ['search','manufacturer','special'] %}<option value="{{ id }}">{{ _context['text_' ~ id] }}</option>{% endfor %}
+                {% for cat in categories %}<option value="c{{ cat.category_id }}" data-parent="c{{ cat.parent_id }}">{{ cat.name|striptags|e }}</option>{% endfor %}
+              </select>
+            </label>
+            <label class="d-block mb-3">{{ text_group }}
+              <select class="form-select" data-group>
+                <option value="brand">{{ entry_brand }}</option>
+                <option value="deal">{{ entry_offers }}</option>
+                {% for key in ['category','warehouse','fresh','rating','reviews','tag','weight','length','width','height'] %}<option value="{{ key }}">{{ _context['entry_' ~ key] }}</option>{% endfor %}
+                {% for key, name in catalog_groups %}<option value="{{ key }}">{{ name|e }} ({{ key }})</option>{% endfor %}
+              </select>
+            </label>
+            <div class="filters-placement mb-3" data-preview-box hidden>
+              <button type="button" class="btn btn-outline-primary" data-preview="{{ preview_url }}" data-loading="{{ text_loading }}">{{ text_preview }}</button>
+              <div>
+                <div aria-live="polite" data-result data-products="{{ text_products }}" data-disabled="{{ text_disabled }}"></div>
+                <small>{{ text_preview_help }}</small>
+              </div>
+            </div>
+            <p data-locked-note hidden>{{ text_readonly }}</p>
+            <fieldset data-options{% if not can_modify %} disabled{% endif %}>
+            <div class="filters-grid">
+              {% for locale in ['ru-ru','en-gb'] %}
+                <label>{{ text_label }} ({{ locale }})<input class="form-control" data-prop="{{ locale }}" maxlength="80"><small></small></label>
+              {% endfor %}
+              <label>{{ text_order }}<input type="number" min="0" max="999" class="form-control" data-prop="order"><small></small></label>
+              <label>{{ text_group }}<select class="form-select" data-prop="visible">
+                <option value="">{{ text_inherit }}</option><option value="1">{{ text_show }}</option><option value="0">{{ text_hide }}</option>
+              </select><small></small></label>
+            </div>
+            <div class="filters-grid mt-3" data-list-controls>
+              <label>{{ text_mode }}<select class="form-select" data-prop="mode">
+                <option value="">{{ text_inherit }}</option>
+                {% for key in ['multi','single','search','color','logo','range'] %}<option value="{{ key }}">{{ _context['mode_' ~ key] }}</option>{% endfor %}
+              </select><small></small></label>
+              <label>{{ text_pins }}<input class="form-control" data-prop="pins" maxlength="400"><small></small></label>
+              <label data-fresh-days hidden>{{ text_days }}<input class="form-control" type="number" min="1" max="9999" placeholder="30" data-prop="days"><small></small></label>
+            </div>
+            <div class="mt-3" data-parser hidden>
+              <h3>{{ text_parse }}</h3>
+              <div class="filters-grid">
+                <label>{{ text_separator }}<select class="form-select" data-prop="separator">
+                  <option value="">{{ text_inherit }}</option><option value="none">{{ text_whole }}</option>
+                  {% for sep in [',',';','|'] %}<option value="{{ sep }}">{{ sep }}</option>{% endfor %}
+                  <option value="line">{{ text_line }}</option>
+                </select><small></small></label>
+                <label>{{ text_type }}<select class="form-select" data-prop="numeric">
+                  <option value="">{{ text_inherit }}</option><option value="0">{{ text_string }}</option><option value="1">{{ text_number }}</option>
+                </select><small></small></label>
+                <label>{{ text_unit }}<input class="form-control" data-prop="unit" maxlength="20"><small></small></label>
+                <label>{{ text_aliases }}<textarea class="form-control" rows="3" data-prop="aliases" maxlength="2000"></textarea><small></small></label>
+              </div>
+              <p class="form-text">{{ text_parse_help }}</p>
+            </div>
+            <p class="form-text" data-original="{{ text_original }}">{{ text_group_help }}</p>
+            <p>{{ text_shared }}</p>
+            <div class="filters-grid">
+              {% for key in ['price','stock','brand','options','attributes','native','offers','category','warehouse','fresh','rating','reviews','tag','weight','length','width','height','counts'] %}
+                <label class="filters-option">{{ _context['entry_' ~ key] }}
+                  <select class="form-select my-2" data-field="{{ key }}">
+                    <option value="">{{ text_inherit }}</option><option value="1">{{ text_show }}</option><option value="0">{{ text_hide }}</option>
+                  </select>
+                  <small class="text-body-secondary" data-source></small>
+                </label>
+              {% endfor %}
+            </div>
+            <div class="mt-4 d-flex gap-2 flex-wrap align-items-end">
+              <label class="flex-grow-1">{{ text_copy_profile }}<select class="form-select" data-copy></select></label>
+              <button class="btn btn-outline-primary" type="button" data-clone>{{ text_apply_copy }}</button>
+              <button class="btn btn-outline-secondary" type="button" data-inherit>{{ text_restore_profile }}</button>
+            </div>
+            <div class="mt-3" data-defaults="{{ text_defaults }}" aria-live="polite"></div>
+            {% if can_modify %}
+              <details class="mt-3">
+                <summary>{{ text_bulk }}</summary>
+                <label class="d-block my-3">{{ text_targets }}<select class="form-select" multiple size="6" data-targets></select></label>
+                <strong>{{ text_affected }}</strong>
+                <ul data-affected aria-live="polite"></ul>
+                <button type="button" class="btn btn-outline-primary" data-bulk data-confirm="{{ text_confirm_bulk|e }}" disabled>{{ text_apply_bulk }}</button>
+              </details>
+            {% endif %}
+            </fieldset>
+            {% if manager %}
+              <details class="mt-3">
+                <summary>{{ text_permissions }}</summary>
+                <input type="hidden" name="access_rules" value="{{ access_rules|e }}"/>
+                <p class="form-text">{{ text_access_help }}</p>
+                <label class="d-block mb-2">{{ text_access_scope }}<select class="form-select" data-policy>
+                  <option value="store">{{ text_store }}</option><option value="default">{{ text_defaults }}</option>
+                </select></label>
+                {% for role in user_groups %}<label class="me-3"><input type="checkbox" data-role="{{ role.user_group_id }}"> {{ role.name|e }}</label>{% endfor %}
+              </details>
+            {% endif %}
+          </fieldset>
+        </section>
         {% if can_modify %}
           <section class="tab-pane" role="tabpanel" id="filters-settings_history" aria-labelledby="filters-tab-settings_history" tabindex="0" hidden
-                   data-settings-history data-url="{{ settings_history_url }}" data-kind="filters" data-id="0" data-labels="{{ history_labels|escape('html_attr') }}"></section>
+                   data-settings-history data-url="{{ settings_history_url }}" data-kind="filters" data-id="{{ store_id }}" data-labels="{{ history_labels|escape('html_attr') }}"></section>
           <section class="tab-pane" role="tabpanel" id="filters-settings_backups" aria-labelledby="filters-tab-settings_backups" tabindex="0" data-settings-backups hidden></section>
         {% endif %}
         <section class="tab-pane" id="filters-version" role="tabpanel" aria-labelledby="filters-tab-version" tabindex="0">{{ version_panel }}</section>
@@ -73,6 +189,6 @@
 </div>
 {% if can_modify %}
 <script src="../extension/ocn_filters/admin/view/javascript/kit/settings-history.js?v={{ settings_history_revision }}" defer></script>
-<script src="../extension/ocn_filters/admin/view/javascript/filters.js?v={{ script_revision }}" defer></script>
 {% endif %}
+<script src="../extension/ocn_filters/admin/view/javascript/filters.js?v={{ script_revision }}" defer></script>
 {{ footer }}

@@ -1,12 +1,19 @@
 <?php
 namespace Opencart\Catalog\Model\Extension\OcnFilters\Module;
 
+use OcnFilters\Rules;
+require_once dirname(__DIR__, 3) . '/system/library/rules.php';
+
 class Filters extends \Opencart\System\Engine\Model {
 	/**
 	 * The catalog supplies product IDs in listing order and prices in the display currency.
 	 * Keep only a batch of product memberships in memory, even on large categories.
 	 */
-	public function facets(array $products, array $selected, array $enabled): array {
+	public function facets(array $products, array $selected, array $enabled, array $deals = [], ?int $store = null): array {
+		$display = $enabled['display'] ?? [];
+		$store ??= (int)$this->config->get('config_store_id');
+		$extra = array_intersect_key(array_filter($enabled),array_flip(Rules::EXTRA));
+		$ranges = [];
 		$groups = [];
 		$filters = [];
 		$ids = [];
@@ -16,62 +23,50 @@ class Filters extends \Opencart\System\Engine\Model {
 		$stock_only = !empty($enabled['stock']) && !empty($selected['stock']);
 
 		foreach ($selected as $key => $values) {
+			if (preg_match('/^(a[1-9]\d*|weight|length|width|height)_(from|to)$/D', $key, $m)) {
+				$ranges[$m[1]][$m[2]] = $values;
+				continue;
+			}
 			if (!is_array($values) || !$values) {
 				continue;
 			}
 
-			if (($key === 'brand' && !empty($enabled['brand']))
+			if (isset($extra[$key]) || ($key === 'deal' && !empty($enabled['offers']))
+				|| ($key[0] === 'f' && !empty($enabled['native']))
+				|| ($key === 'brand' && !empty($enabled['brand']))
 				|| (preg_match('/^o[1-9]\d*$/D', $key) && !empty($enabled['options']))
 				|| (preg_match('/^a[1-9]\d*$/D', $key) && !empty($enabled['attributes']))) {
 				$filters[$key] = array_fill_keys($values, true);
 			}
 		}
 
-		foreach (array_chunk($products, 500, true) as $batch) {
-			$members = [];
+		foreach (array_chunk($products, 2000, true) as $batch) {
+			$members = $numbers = [];
 			$stock = [];
 			$in = implode(',', array_map('intval', array_keys($batch)));
-			$this->collect($in, $enabled, $groups, $members, $stock);
+			$this->collect($in, $enabled, $groups, $members, $stock, $store, $numbers);
+			if ($extra) $this->extra($in, $enabled, $groups, $members, $numbers, $store, (int)$this->config->get('config_language_id'));
+			$sets = !empty($enabled['variants']) && (!empty($enabled['options']) || !empty($enabled['stock']))
+				? $this->families($in, $enabled, $groups, $stock, $members, $store) : [];
 
 			foreach ($batch as $id => $price) {
+				if (isset($deals[$id])) {
+					$this->register($groups, 'deal', '', '1', '');
+					$members[$id]['deal'][1] = true;
+				}
 				if (($min !== null && $price < $min) || ($max !== null && $price > $max)) {
 					continue;
 				}
 
-				// One unmet group still contributes to its own counts. Two unmet groups
-				// cannot contribute anywhere, even when one of them is removed.
-				$miss = null;
 				$values = $members[$id] ?? [];
-
-				foreach ($filters as $key => $wanted) {
-					if (!array_intersect_key($values[$key] ?? [], $wanted)) {
-						if ($miss !== null) {
-							continue 2;
-						}
-
-						$miss = $key;
+				foreach ($ranges as $key => $bounds) {
+					foreach ($numbers[$id][$key] ?? [] as $n) {
+						if ($n >= ($bounds['from'] ?? -INF) && $n <= ($bounds['to'] ?? INF)) continue 2;
 					}
+					continue 2;
 				}
-
-				if ($miss === null && !empty($stock[$id])) {
-					$stock_count++;
-				}
-
-				if ($stock_only && empty($stock[$id])) {
-					continue;
-				}
-
-				if ($miss === null) {
-					$ids[] = (int)$id;
-				}
-
-				foreach ($values as $key => $matches) {
-					if ($miss === null || $miss === $key) {
-						foreach ($matches as $value => $_) {
-							$groups[$key]['values'][$value]['count']++;
-						}
-					}
-				}
+				$choices = empty($sets[$id]) ? [$values] : array_map(static fn($options) => $values + $options, $sets[$id]);
+				if ($this->matchCard($choices, $filters, $groups, !empty($stock[$id]), $stock_only, $stock_count)) $ids[] = (int)$id;
 			}
 		}
 
@@ -83,19 +78,180 @@ class Filters extends \Opencart\System\Engine\Model {
 			}
 		}
 
-		foreach ($groups as &$group) {
+		foreach ($ranges as $key => $_) $groups[$key] ??= ['key'=>$key,'name'=>$key,'values'=>[]];
+		foreach ($groups as $key => &$group) {
+			$rule = $display[$key] ?? [];
+			if (Rules::range($key, $rule)) {
+				$group['range'] = true;
+				$group['unit'] ??= $rule['unit'] ?? '';
+				$group['min'] ??= 0;
+				$group['max'] ??= 0;
+				$group['values'] = [];
+				continue;
+			}
+			$group['mode'] = $rule['mode'] ?? '';
+			$pins = array_flip(array_map('trim', explode('|', $rule['pins'] ?? '')));
 			$group['values'] = array_values($group['values']);
-			usort($group['values'], static fn(array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+			usort($group['values'], static fn($a,$b) =>
+				(($pins[$a['name']] ?? PHP_INT_MAX) <=> ($pins[$b['name']] ?? PHP_INT_MAX))
+				?: (isset($a['number'],$b['number']) ? $a['number'] <=> $b['number'] : strnatcasecmp($a['name'],$b['name'])));
 		}
 		unset($group);
 
+		$low = $products && !empty($enabled['price']) ? (float)min($products) : 0.0;
+		$high = $products && !empty($enabled['price']) ? (float)max($products) : 0.0;
+		$bins = [];
+		if (!empty($enabled['counts']) && $high > $low) {
+			// Keep the scale fixed while the customer changes the selection.
+			$bins = array_fill(0, 10, ['count'=>0,'from'=>null,'to'=>null]);
+			foreach ($ids as $id) {
+				$price = $products[$id];
+				$i = min(9, (int)(10 * ($price - $low) / ($high - $low)));
+				$bins[$i]['count']++;
+				$bins[$i]['from'] = min($bins[$i]['from'] ?? $price, $price);
+				$bins[$i]['to'] = max($bins[$i]['to'] ?? $price, $price);
+			}
+		}
+
 		return [
+			'bins'        => $bins,
 			'ids'         => $ids,
 			'groups'      => array_values($groups),
 			'stock_count' => $stock_count,
-			'min'         => $products && !empty($enabled['price']) ? (float)min($products) : 0.0,
-			'max'         => $products && !empty($enabled['price']) ? (float)max($products) : 0.0
+			'min'         => $low,
+			'max'         => $high
 		];
+	}
+
+	// Numeric ranges need two extrema per group and only the current batch of product values.
+	private function number(array &$groups, array &$numbers, int $id, string $key, string $title, float $value): void {
+		$groups[$key] ??= ['key'=>$key,'name'=>$title,'values'=>[]];
+		$groups[$key]['min'] = min($groups[$key]['min'] ?? $value, $value);
+		$groups[$key]['max'] = max($groups[$key]['max'] ?? $value, $value);
+		$numbers[$id][$key][] = $value;
+	}
+
+	private function extra(string $in, array $enabled, array &$groups, array &$members, array &$numbers, int $store, int $language): void {
+		$prefix = DB_PREFIX;
+		$display = $enabled['display'] ?? [];
+		$add = function(int $id, string $key, string $value, string $name) use (&$groups, &$members) {
+			$this->register($groups, $key, '', $value, $name);
+			$members[$id][$key][$value] = true;
+		};
+		if (!empty($enabled['category'])) {
+			$parent = (int)($enabled['parent'] ?? 0);
+			$join = $parent ? " JOIN {$prefix}category_path cp ON cp.category_id=pc.category_id
+				JOIN {$prefix}category c ON c.category_id=cp.path_id AND c.parent_id=$parent" :
+				" JOIN {$prefix}category c ON c.category_id=pc.category_id";
+			$sql = "SELECT pc.product_id,c.category_id,d.name FROM {$prefix}product_to_category pc $join
+				JOIN {$prefix}category_description d ON d.category_id=c.category_id AND d.language_id=$language
+				JOIN {$prefix}category_to_store s ON s.category_id=c.category_id AND s.store_id=$store
+				WHERE pc.product_id IN ($in) AND c.status=1";
+			foreach ($this->db->query($sql)->rows as $row) {
+				$add($row['product_id'], 'category', $row['category_id'], $this->text($row['name']));
+			}
+		}
+		if (!empty($enabled['reviews'])) {
+			foreach ($this->db->query("SELECT DISTINCT product_id FROM {$prefix}review WHERE status=1 AND product_id IN ($in)")->rows as $row) {
+				$add($row['product_id'], 'reviews', '1', '');
+			}
+		}
+		$units = [];
+		foreach (['weight','length'] as $type) {
+			if ($type === 'weight' ? empty($enabled['weight']) : empty($enabled['length']) && empty($enabled['width']) && empty($enabled['height'])) continue;
+			$target = (int)$this->config->get('config_' . $type . '_class_id');
+			$key = $type . '_class_id';
+			$rows = $this->db->query("SELECT u.$key,u.value,d.unit FROM {$prefix}{$type}_class u
+				LEFT JOIN {$prefix}{$type}_class_description d ON u.$key=d.$key AND d.language_id=$language")->rows;
+			$units[$type] = [array_column($rows,'value',$key), $target, array_column($rows,'unit',$key)[$target] ?? ''];
+		}
+		$days = (int)($display['fresh']['days'] ?? 30);
+		if (!$units && empty($enabled['warehouse']) && empty($enabled['fresh']) && empty($enabled['tag']) && empty($enabled['rating'])) return;
+		$sql = "SELECT p.product_id, p.stock_status_id, ss.name, p.rating, d.tag, p.weight,p.weight_class_id,
+			p.length,p.width,p.height,p.length_class_id, (p.date_added BETWEEN DATE_SUB(NOW(),INTERVAL $days DAY) AND NOW()) AS fresh
+			FROM {$prefix}product p JOIN {$prefix}product_description d ON d.product_id=p.product_id AND d.language_id=$language
+			LEFT JOIN {$prefix}stock_status ss ON ss.stock_status_id=p.stock_status_id AND ss.language_id=$language
+			WHERE p.product_id IN ($in)";
+		foreach ($this->db->query($sql)->rows as $row) {
+			$id = (int)$row['product_id'];
+			if (!empty($enabled['warehouse']) && $row['name'] !== null) $add($id,'warehouse',$row['stock_status_id'],$this->text($row['name']));
+			if (!empty($enabled['fresh']) && $row['fresh']) $add($id,'fresh','1',(string)$days);
+			if (!empty($enabled['rating']) && $row['rating'] > 0) $add($id,'rating',$row['rating'],$row['rating'] . ' ★');
+			if (!empty($enabled['tag'])) {
+				foreach (explode(',', $row['tag'] ?? '') as $tag) {
+					$name = $this->text($tag);
+					if ($name !== '') $add($id,'tag',substr(hash('sha256',mb_strtolower($name)),0,16),$name);
+				}
+			}
+			foreach (Rules::MEASURES as $key) {
+				if (empty($enabled[$key]) || (float)$row[$key] <= 0) continue;
+				$type = $key === 'weight' ? 'weight' : 'length';
+				[$factors,$target,$unit] = $units[$type];
+				$source = (int)$row[$type . '_class_id'];
+				if (empty($factors[$source]) || empty($factors[$target])) continue;
+				$n = round($row[$key] * $factors[$target] / $factors[$source], 8);
+				$this->number($groups,$numbers,$id,$key,'',$n);
+				$groups[$key]['unit'] = $unit;
+			}
+		}
+	}
+
+	// Each returned set is one purchasable combination. Only the original card is counted.
+	private function families(string $in, array $enabled, array &$groups, array &$stock, array &$members, int $store): array {
+		$language = (int)$this->config->get('config_language_id');
+		$p = DB_PREFIX;
+		$rows = $this->db->query("SELECT v.product_id, v.master_id, (v.status=1 AND v.date_available<=NOW() AND s.store_id IS NOT NULL AND d.language_id IS NOT NULL) AS active
+			FROM {$p}product v LEFT JOIN {$p}product_to_store s ON s.product_id=v.product_id AND s.store_id=$store
+			LEFT JOIN {$p}product_description d ON d.product_id=v.product_id AND d.language_id=$language
+			WHERE v.master_id IN ($in)")->rows;
+		$sets = $children = [];
+		foreach ($rows as $row) {
+			$master = (int)$row['master_id'];
+			if (!isset($sets[$master])) {
+				$sets[$master] = [];
+				$stock[$master] = false;
+				foreach (array_keys($members[$master] ?? []) as $key) {
+					if ($key[0] === 'o') unset($members[$master][$key]);
+				}
+			}
+			if ($row['active']) $children[(int)$row['product_id']] = $master;
+		}
+		foreach (array_chunk($children, 2000, true) as $batch) {
+			$values = $available = [];
+			$this->collect(implode(',',array_keys($batch)), ['options'=>!empty($enabled['options']),'stock'=>true], $groups, $values, $available, $store);
+			foreach ($batch as $child => $master) {
+				if (empty($available[$child])) continue;
+				$stock[$master] = true;
+				$sets[$master][] = $values[$child] ?? [];
+			}
+		}
+		return $sets;
+	}
+
+	private function matchCard(array $sets, array $filters, array &$groups, bool $available, bool $stock_only, int &$stock_count): bool {
+		$hit = false;
+		$seen = [];
+		foreach ($sets as $values) {
+			$miss = null;
+			foreach ($filters as $key => $wanted) {
+				if (!array_intersect_key($values[$key] ?? [], $wanted)) {
+					if ($miss !== null) continue 2;
+					$miss = $key;
+				}
+			}
+			if ($miss === null) $hit = true;
+			if ($stock_only && !$available) continue;
+			foreach ($values as $key => $matches) {
+				if ($miss !== null && $miss !== $key) continue;
+				foreach ($matches as $value => $_) {
+					if (isset($seen[$key][$value])) continue;
+					$groups[$key]['values'][$value]['count']++;
+					if (count($sets) > 1) $seen[$key][$value] = true;
+				}
+			}
+		}
+		if ($hit && $available) $stock_count++;
+		return $hit && (!$stock_only || $available);
 	}
 
 	private function register(array &$groups, string $key, string $title, string $id, string $name): void {
@@ -109,13 +265,13 @@ class Filters extends \Opencart\System\Engine\Model {
 		return trim(preg_replace('/\s+/u', ' ', $value) ?? '');
 	}
 
-	private function collect(string $in, array $enabled, array &$groups, array &$members, array &$stock): void {
+	private function collect(string $in, array $enabled, array &$groups, array &$members, array &$stock, ?int $store, array &$numbers = []): void {
 		$language = (int)$this->config->get('config_language_id');
-		$store = (int)$this->config->get('config_store_id');
-		$variants = [];
+		$store ??= (int)$this->config->get('config_store_id');
+		$variants = $children = [];
 
 		if (!empty($enabled['brand']) || !empty($enabled['stock']) || !empty($enabled['options'])) {
-			$query = $this->db->query("SELECT p.product_id, p.quantity, p.minimum, p.variant, p.`override`, m.manufacturer_id, m.name
+			$query = $this->db->query("SELECT p.product_id, p.quantity, p.minimum, p.master_id, p.variant, p.`override`, m.manufacturer_id, m.name
 				FROM `" . DB_PREFIX . "product` p
 				LEFT JOIN `" . DB_PREFIX . "manufacturer_to_store` ms ON ms.manufacturer_id = p.manufacturer_id AND ms.store_id = " . $store . "
 				LEFT JOIN `" . DB_PREFIX . "manufacturer` m ON m.manufacturer_id = ms.manufacturer_id
@@ -125,6 +281,7 @@ class Filters extends \Opencart\System\Engine\Model {
 				$id = (int)$row['product_id'];
 				$stock[$id] = (int)$row['quantity'] >= max(1, (int)$row['minimum']);
 
+				if (!empty($row['master_id'])) $children[$id] = true;
 				if (!empty($row['override'])) {
 					$overrides = json_decode($row['override'], true)['variant'] ?? [];
 					$variant = json_decode($row['variant'] ?? '', true) ?? [];
@@ -192,6 +349,28 @@ class Filters extends \Opencart\System\Engine\Model {
 			}
 		}
 
+		foreach ($children as $id => $_) {
+			if (!empty($stock[$id])) continue;
+			foreach (array_keys($members[$id] ?? []) as $key) {
+				if ($key[0] === 'o') unset($members[$id][$key]);
+			}
+		}
+
+		if (!empty($enabled['native'])) {
+			$sql = "SELECT pf.product_id, pf.filter_id, fd.name, gd.name AS title, gd.filter_group_id
+				FROM " . DB_PREFIX . "product_filter pf
+				JOIN " . DB_PREFIX . "filter fl ON fl.filter_id = pf.filter_id
+				JOIN " . DB_PREFIX . "filter_description fd ON fd.filter_id = pf.filter_id AND fd.language_id = " . $language . "
+				JOIN " . DB_PREFIX . "filter_group_description gd ON gd.filter_group_id = fl.filter_group_id AND gd.language_id = fd.language_id
+				WHERE pf.product_id IN (" . $in . ") ORDER BY gd.filter_group_id";
+			foreach ($this->db->query($sql)->rows as $row) {
+				$key = 'f' . $row['filter_group_id'];
+				$value = (string)$row['filter_id'];
+				$this->register($groups, $key, $this->text($row['title']), $value, $this->text($row['name']));
+				$members[$row['product_id']][$key][$value] = true;
+			}
+		}
+
 		if (!empty($enabled['attributes'])) {
 			$query = $this->db->query("SELECT pa.product_id, pa.attribute_id, ad.name, pa.text
 				FROM `" . DB_PREFIX . "product_attribute` pa
@@ -199,12 +378,18 @@ class Filters extends \Opencart\System\Engine\Model {
 				WHERE pa.language_id = " . $language . " AND pa.product_id IN (" . $in . ") ORDER BY pa.attribute_id");
 
 			foreach ($query->rows as $row) {
-				$name = $this->text($row['text']);
-
-				if ($name !== '') {
-					$key = 'a' . $row['attribute_id'];
-					$value = substr(hash('sha256', mb_strtolower($name, 'UTF-8')), 0, 16);
+				$key = 'a' . $row['attribute_id'];
+				$rule = $enabled['display'][$key] ?? [];
+				$raw = (string)$row['text'];
+				$parts = $parsed[$key][$raw] ??= Rules::parse($raw, $rule)[0];
+				foreach ($parts as [$name, $number]) {
+					if ($number !== null && Rules::range($key, $rule)) {
+						$this->number($groups,$numbers,$row['product_id'],$key,$this->text($row['name']),$number);
+						continue;
+					}
+					$value = $hashes[$name] ??= substr(hash('sha256', mb_strtolower($name, 'UTF-8')), 0, 16);
 					$this->register($groups, $key, $this->text($row['name']), $value, $name);
+					if ($number !== null) $groups[$key]['values'][$value]['number'] = $number;
 					$members[(int)$row['product_id']][$key][$value] = true;
 				}
 			}

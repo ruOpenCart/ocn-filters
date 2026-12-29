@@ -1,9 +1,9 @@
 {
-  "name": "OCN: Advanced Filters",
-  "description": "Фильтрация по цене, наличию, производителям, опциям и характеристикам в категориях и поиске OpenCart.",
+  "name": "OCN Filters",
+  "description": "Профили фильтров для категорий, поиска, производителей спецпредложений и акций OCN Promotions.",
   "code": "ocn_filters",
-  "version": "1.0.1",
-  "ocn_schema": {"format": 1, "from": ["1.0.0", "1.0.1-beta.1", "1.0.1-beta.2"], "tables": []},
+  "version": "1.7.0",
+  "ocn_schema": {"format": 1, "from": ["1.0.1", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.4.1", "1.5.0", "1.6.0"], "tables": []},
   "author": "OCN",
   "link": "https://github.com/ruOpenCart/ocn-filters",
   "compatibility": {

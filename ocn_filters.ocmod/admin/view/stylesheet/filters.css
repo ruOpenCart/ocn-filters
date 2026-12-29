@@ -1,3 +1,4 @@
+@import url("menu.css?v=160");
 #ocn-filters-editor {
   --filters-edge: var(--bs-border-color, #dce2eb);
   --filters-tint: var(--bs-tertiary-bg, #f7f9fb);
@@ -61,3 +62,43 @@
 @media (max-width: 575px) {
   #ocn-filters-editor .filters-tabs .nav-link { padding: .7rem .45rem; }
 }
+#ocn-filters-editor fieldset, #ocn-filters-editor label, #ocn-filters-editor .filters-grid > * { min-width: 0; max-width: 100%; }
+#ocn-filters-editor [data-result] { font-weight: 600; overflow-wrap: anywhere; }
+#ocn-filters-editor [data-affected] { max-height: 12rem; overflow: auto; }
+#ocn-filters-editor summary { cursor: pointer; font-weight: 600; padding-block: .65rem; }
+#ocn-filters-editor #ocf-pages { display: block; overflow-wrap: anywhere; }
+#ocn-filters-editor #ocf-pages form { margin-inline: 0; min-width: 0; }
+#ocn-filters-editor #ocf-pages form > * { min-width: 0; padding-inline: .35rem; }
+#ocn-filters-editor #ocf-pages .form-select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+#ocn-filters-editor #ocf-pages .btn { max-width: 100%; white-space: normal; }
+#ocn-filters-editor #ocf-batch { display: block; min-width: 0; overflow-wrap: anywhere; }
+#ocf-batch :is(label,fieldset,select,.btn) { min-width: 0; max-width: 100%; }
+#ocf-batch .btn { white-space: normal; }
+#ocf-batch [data-results] { max-height: 24rem; overflow-y: auto; }
+#ocf-batch [role=status] { font-weight: 600; }
+#ocf-batch [aria-busy=true] { cursor: progress; }
+#ocf-results article { display: grid; gap: 1rem; align-items: center; grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr) auto; }
+#ocf-list .form-select { min-width: 0; text-overflow: ellipsis; }
+#ocf-results .btn { white-space: normal; }
+@media (max-width: 960px) {
+  #ocf-results article { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  #ocf-results article { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+}
+#ocf-create {
+  width: min(54rem, calc(100vw - 1.5rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 0;
+  border-radius: .875rem;
+  color: var(--bs-body-color);
+  background: var(--bs-body-bg);
+  box-shadow: 0 1rem 4rem rgba(0,0,0,.25);
+  overscroll-behavior: contain;
+}
+#ocf-create::backdrop { background: rgba(13,25,42,.55); }
+#ocf-create .card { border: 0; }
+#ocf-create [role=alert]:empty { display: none; }
+body:has(#ocf-create[open]) { overflow: hidden; }
