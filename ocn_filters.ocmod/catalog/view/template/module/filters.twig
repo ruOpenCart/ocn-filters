@@ -1,17 +1,29 @@
-<section class="ocf" data-ocf{% if landing %} data-category-url="{{ reset }}"{% endif %} data-loading="{{ loading|e }}" data-language-return="{{ language_return|e }}" aria-label="{{ title|e }}">
+<section class="ocf" data-ocf{% if basic_theme %} data-ocf-basic{% endif %}{% if landing %} data-category-url="{{ reset }}"{% endif %} data-loading="{{ loading|e }}" data-language-return="{{ language_return|e }}" aria-label="{{ title|e }}">
   <button class="ocf-open" type="button" aria-haspopup="dialog"><i class="fa-solid fa-sliders"></i> {{ title }}{% if chips %} ({{ chips|length }}){% endif %}<span>{{ found }} · {{ total }}</span></button>
+  <div class="ocf-quick" role="group" aria-label="{{ quick|e }}"></div>
   <dialog aria-labelledby="ocf-heading"></dialog>
-  <form action="index.php" method="get" class="ocf-form" data-preview="{{ preview_url }}">
+  <form action="index.php" method="get" class="ocf-form" data-reset-group="{{ reset_group|e }}" data-preview="{{ preview_url }}">
     <input type="hidden" name="route" value="{{ page }}"/>
     {% for key, value in params %}<input type="hidden" name="{{ key }}" value="{{ value|e }}"/>{% endfor %}
     <div class="ocf-head">
       <strong id="ocf-heading"><i class="fa-solid fa-sliders" aria-hidden="true"></i> {{ title }}</strong>
-      <span class="ocf-summary" role="status"><span class="ocf-result">{{ found }} · <b data-total>{{ total }}</b></span><span class="ocf-counting">{{ counting|e }}</span></span>
+      <span class="ocf-summary" role="status"><span class="ocf-result"><span class="ocf-found">{{ found }} · </span><b data-total>{{ total }}</b></span><span class="ocf-counting">{{ counting|e }}</span></span>
+      <button type="button" class="ocf-fold" aria-expanded="true" aria-controls="ocf-options" data-fold="{{ fold|e }}" data-unfold="{{ unfold|e }}"><span>{{ fold|e }}</span><i class="fa-solid fa-chevron-up" aria-hidden="true"></i></button>
+      <button type="button" class="ocf-compact" aria-pressed="false">{{ compact|e }}</button>
       <button class="ocf-close" type="button" aria-label="{{ close }}"><i class="fa-solid fa-xmark"></i></button>
     </div>
-    <div class="ocf-grid">
+    <div class="ocf-wizard" hidden>
+      <button type="button" data-guide aria-pressed="false" data-start="{{ wizard|e }}" data-end="{{ all_groups|e }}">{{ wizard|e }}</button>
+      <button type="button" data-auto-apply aria-pressed="false">{{ auto_apply|e }}</button>
+      <input class="ocf-lookup" type="search" autocomplete="off" placeholder="{{ lookup|e }}" aria-label="{{ lookup|e }}"/>
+      <span class="ocf-no-groups" role="status" hidden>{{ no_groups|e }}</span>
+      <span data-progress aria-live="polite" data-step="{{ step|e }}"></span>
+      <button type="button" data-prev hidden>{{ previous|e }}</button>
+      <button type="button" data-next hidden>{{ next|e }}</button>
+    </div>
+    <div class="ocf-grid" id="ocf-options">
       {% if enabled.price or enabled.stock %}
-        <div class="ocf-main">
+        <div class="ocf-main" data-group="price">
           {% if enabled.price %}
             <strong>{{ price }} · {{ currency|e }}</strong>
             {% if facets.bins %}
@@ -39,7 +51,7 @@
         </div>
       {% endif %}
       {% for group in facets.groups %}
-        <div class="ocf-group" role="group" aria-label="{{ group.name|e }}">
+        <div class="ocf-group" data-group="{{ group.key|e }}"{% if group.requires %} data-requires="{{ group.requires|e }}"{% endif %} role="group" aria-label="{{ group.name|e }}">
           <strong>{{ group.name|e }}</strong>
           {% if group.range %}
             <div class="ocf-range">
@@ -58,10 +70,10 @@
             {% endif %}
           {% else %}
           {% if group.values|length >= 6 or group.mode == 'search' %}<input type="search" class="ocf-search" placeholder="{{ find }}" aria-label="{{ find }} · {{ group.name|e }}"/>{% endif %}
-          <div class="ocf-values">
+          <div class="ocf-values{% if group.mode == 'tiles' %} ocf-tiles{% endif %}">
             {% if group.mode == 'single' %}<label class="ocf-option"><input type="radio" name="ocf_{{ group.key }}[]" value=""{% if not selection[group.key] %} checked{% endif %}/><span>{{ any }}</span></label>{% endif %}
             {% for value in group.values %}
-              <label class="ocf-option"{% if loop.index > 6 %} data-tail{% endif %}><input type="{{ group.mode == 'single' ? 'radio' : 'checkbox' }}" name="ocf_{{ group.key }}[]" value="{{ value.id }}"{% if value.selected %} checked{% elseif not value.count %} disabled{% endif %}/><span>{% if value.logo %}<img src="{{ value.logo|e }}" width="48" height="24" alt=""/> {% elseif value.color and (not group.mode or group.mode == 'color') %}<i class="ocf-color" aria-hidden="true" style="background:{{ value.color }}"></i>{% endif %}{{ value.name|e }}</span>{% if enabled.counts %}<small>{{ value.count }}</small>{% endif %}</label>
+              <label class="ocf-option"{% if loop.index > 6 %} data-tail{% endif %}><input type="{{ group.mode == 'single' ? 'radio' : 'checkbox' }}" name="ocf_{{ group.key }}[]" value="{{ value.id }}"{% if value.selected %} checked{% elseif not value.count %} disabled{% endif %}/><span>{% if value.picture %}<img class="ocf-picture" src="{{ value.picture|e }}" alt="" width="32" height="32" loading="lazy"/> {% elseif value.logo %}<img src="{{ value.logo|e }}" width="48" height="24" alt=""/> {% elseif value.color and (not group.mode or group.mode == 'color' or group.mode == 'tiles') %}<i class="ocf-color" aria-hidden="true" style="background:{{ value.color }}"></i>{% endif %}{{ value.name|e }}</span>{% if enabled.counts %}<small>{{ value.count }}</small>{% endif %}</label>
             {% endfor %}
           </div>
           {% if group.values|length > 6 %}<button type="button" class="ocf-more" data-more="{{ more|e }}" data-less="{{ less|e }}" aria-expanded="false" hidden>{{ more }}</button>{% endif %}
@@ -71,6 +83,8 @@
     </div>
     <div class="ocf-foot">
       <a class="ocf-reset" href="{{ reset }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ clear }}</a>
+      <button type="button" class="ocf-undo" hidden>{{ undo|e }}</button>
+      <button type="button" class="ocf-redo" hidden>{{ redo|e }}</button>
       <button class="ocf-apply" type="submit">{{ apply }}{% if enabled.counts %} · <span data-total>{{ total }}</span>{% endif %}</button>
     </div>
   </form>
@@ -78,6 +92,13 @@
     <nav class="ocf-chips" aria-label="{{ title }}">
       {% for chip in chips %}<a href="{{ chip.href }}" aria-label="{{ remove }} {{ chip.text|e }}">{{ chip.text|e }} <i class="fa-solid fa-xmark" aria-hidden="true"></i></a>{% endfor %}
       <a class="ocf-reset" href="{{ reset }}">{{ clear }}</a>
+      {% if share_url %}
+        <button class="ocf-share" type="button" hidden data-copied="{{ copied|e }}" data-manual="{{ copy_manually|e }}">
+          <i class="fa-solid fa-link" aria-hidden="true"></i> {{ share|e }}
+        </button>
+        <span class="ocf-share-status" role="status"></span>
+        <input class="ocf-share-url" hidden readonly type="text" aria-label="{{ copy_manually|e }}" value="{{ share_url|e }}"/>
+      {% endif %}
     </nav>
   {% endif %}
   {% if not total %}<p class="ocf-empty">{{ empty }}</p>{% endif %}

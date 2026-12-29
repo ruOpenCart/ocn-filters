@@ -59,7 +59,7 @@ class Landing extends \Opencart\System\Engine\Controller {
 		$xml = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
 		$this->load->model('catalog/category');
 		foreach (Collections::published($this->config) as $page) {
-			if ($this->model_catalog_category->getCategory($page['category'])) {
+			if (empty($page['noindex']) && $this->model_catalog_category->getCategory($page['category'])) {
 				$xml .= '<url><loc>' . Collections::url($this->registry,$page) . '</loc></url>';
 			}
 		}

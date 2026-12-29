@@ -10,11 +10,8 @@ require_once DIR_CATALOG . 'model/catalog/product.php';
 final class Diagnostics extends Landing {
 	use \OcnFilters\Selection;
 
-	public function inspect(int $store, string $id): array {
-		$pages = $this->pages($store);
-		if ($id === '') return $this->catalog($store) + ['ids'=>array_keys($pages)];
-		if (!isset($pages[$id])) throw new \InvalidArgumentException('error_conflict');
-		$page = $pages[$id];
+	private function guest(int $store, int $language): void {
+		$this->load->model('setting/setting');
 		// Isolate the guest configuration and avoid reading stale product caches.
 		$this->load->model('extension/ocn_filters/module/filters');
 		$registry = clone $this->registry;
@@ -33,7 +30,95 @@ final class Diagnostics extends Landing {
 			$this->config->set("ocfp{$store}_$scope",$profile);
 		}
 		$this->config->set('config_store_id',$store);
-		$this->config->set('config_language_id',$page['language']);
+		$this->config->set('config_language_id',$language);
+	}
+
+	private function source(int $store, array $query, array $enabled): array {
+		$registry = $this->registry;
+		$tax = new \Opencart\System\Library\Cart\Tax($registry);
+		$address = [(int)$this->config->get('config_country_id'),(int)$this->config->get('config_zone_id')];
+		$tax->setStoreAddress(...$address);
+		if ($this->config->get('config_tax_default')==='shipping') $tax->setShippingAddress(...$address);
+		if ($this->config->get('config_tax_default')==='payment') $tax->setPaymentAddress(...$address);
+		$currency = new \Opencart\System\Library\Cart\Currency($registry);
+		$products = new \Opencart\Catalog\Model\Catalog\Product($registry);
+		$model = new \Opencart\Catalog\Model\Extension\OcnFilters\Module\Filters($registry);
+		$prices = $deals = [];
+		$start = 0;
+		do {
+			$items = $products->getProducts($query + ['start'=>$start,'limit'=>1600]);
+			$start += count($items);
+			foreach ($items as $row) {
+				$key = (int)$row['product_id'];
+				$price = $tax->calculate((float)$row['special'] ?: (float)$row['price'],$row['tax_class_id'],$this->config->get('config_tax'));
+				$prices[$key] = (float)$currency->format($price,$this->config->get('config_currency'),0,false);
+				if ($enabled['offers'] && (float)$row['special']>0) $deals[$key] = true;
+			}
+		} while (count($items)===1600);
+		return [$model, $prices, $deals];
+	}
+
+	// Resolve wildcards against one guest listing. Reuse the source for every candidate.
+	public function candidates(int $store, array $data, int $limit): array {
+		$category = (int)($data['category'] ?? 0);
+		$language = (int)($data['language'] ?? 0);
+		$p = DB_PREFIX;
+		$info = $this->db->query("SELECT d.name,l.code FROM {$p}category c JOIN {$p}category_to_store s USING(category_id)
+			JOIN {$p}category_description d USING(category_id) JOIN {$p}language l USING(language_id)
+			WHERE c.category_id=$category AND s.store_id=$store AND c.status=1 AND l.language_id=$language AND l.status=1")->row;
+		if (!$info) throw new \InvalidArgumentException('error_page');
+		$this->guest($store, $language);
+		$query = ['filter_category_id'=>$category];
+		$enabled = $this->options('product/category',$query,true);
+		[$model,$prices,$deals] = $this->source($store,$query,$enabled);
+		$groups = $model->facets($prices, [], $enabled, $deals, $store)['groups'];
+		$available = [];
+		foreach ($groups as $group) {
+			$key = $group['key'];
+			$rule = $enabled['display'][$key] ?? [];
+			if (($rule['visible'] ?? '') === '0') continue;
+			$items = json_decode($rule['items'] ?? '{}', true);
+			foreach ($group['values'] as $v) {
+				$id = $v['id'];
+				if (!empty($items[$id]['hidden'])) continue;
+				$available['ocf_' . $key][$id] = $items[$id][$info['code']] ?? ($v['name'] ?: $key);
+			}
+		}
+		if ($enabled['stock']) $available['ocf_stock'][1] = $this->language->get('entry_stock');
+		$sets = [[]];
+		$lines = preg_split('/\R/',trim($data['axes'] ?? ''));
+		if (count($lines)>5) throw new \InvalidArgumentException('batch_limit');
+		foreach ($lines as $line) {
+			if (!preg_match('/^(ocf_[a-z0-9]+)=(\*|[a-f0-9]+(?:,[a-f0-9]+)*)$/D',trim($line),$m)
+				|| !isset($available[$m[1]]) || isset($sets[0][$m[1]])) throw new \InvalidArgumentException('batch_bad_rule');
+			$key = $m[1];
+			$ids = $m[2] === '*' ? array_keys($available[$key]) : array_unique(explode(',',$m[2]));
+			if (count($ids)*count($sets)>$limit) throw new \InvalidArgumentException('batch_limit');
+			$next = [];
+			foreach ($ids as $id) {
+				if (!isset($available[$key][$id])) throw new \InvalidArgumentException('batch_bad_rule');
+				foreach ($sets as $set) $next[] = $set + [$key=>[(string)$id,$available[$key][$id]]];
+			}
+			$sets = $next;
+		}
+		$results = [];
+		foreach ($sets as $set) {
+			$args = array_map(static fn($v)=>$v[0],$set);
+			ksort($args);
+			$selected = $this->selection($enabled,$args);
+			if (Collections::query($selected)!==$args) throw new \InvalidArgumentException('batch_bad_rule');
+			$ids = $model->facets($prices,$selected,$enabled,$deals,$store)['ids'];
+			$results[] = [$set,\OcnFilters\Rules::text($info['name']),count($ids)];
+		}
+		return $results;
+	}
+
+	public function inspect(int $store, string $id): array {
+		$pages = $this->pages($store);
+		if ($id === '') return $this->catalog($store) + ['ids'=>array_keys($pages)];
+		if (!isset($pages[$id])) throw new \InvalidArgumentException('error_conflict');
+		$page = $pages[$id];
+		$this->guest($store,(int)$page['language']);
 		$category = (int)$page['category'];
 		$language = (int)$page['language'];
 		$p = DB_PREFIX;
@@ -57,26 +142,7 @@ final class Diagnostics extends Landing {
 		$selected = $this->selection($enabled,$page['filters']);
 		$actual = Collections::query($selected);
 		foreach ($page['filters'] as $k=>$v) if (($actual[$k] ?? null) !== $v) $issues['batch_missing'][] = "$k=$v";
-		$tax = new \Opencart\System\Library\Cart\Tax($registry);
-		$address = [(int)$this->config->get('config_country_id'),(int)$this->config->get('config_zone_id')];
-		$tax->setStoreAddress(...$address);
-		if ($this->config->get('config_tax_default')==='shipping') $tax->setShippingAddress(...$address);
-		if ($this->config->get('config_tax_default')==='payment') $tax->setPaymentAddress(...$address);
-		$currency = new \Opencart\System\Library\Cart\Currency($registry);
-		$products = new \Opencart\Catalog\Model\Catalog\Product($registry);
-		$model = new \Opencart\Catalog\Model\Extension\OcnFilters\Module\Filters($registry);
-		$prices = $deals = [];
-		$start = 0;
-		do {
-			$items = $products->getProducts($query + ['start'=>$start,'limit'=>1600]);
-			$start += count($items);
-			foreach ($items as $row) {
-				$key = (int)$row['product_id'];
-				$price = $tax->calculate((float)$row['special'] ?: (float)$row['price'],$row['tax_class_id'],$this->config->get('config_tax'));
-				$prices[$key] = (float)$currency->format($price,$this->config->get('config_currency'),0,false);
-				if ($enabled['offers'] && (float)$row['special']>0) $deals[$key] = true;
-			}
-		} while (count($items)===1600);
+		[$model,$prices,$deals] = $this->source($store, $query, $enabled);
 		$facets = $model->facets($prices,$selected,$enabled,$deals,$store);
 		foreach ($facets['groups'] as $group) {
 			foreach ($group['values'] as $v) {

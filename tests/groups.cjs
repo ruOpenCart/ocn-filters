@@ -1,0 +1,70 @@
+// Local catalog.sql, Playwright and Chromium.
+const {chromium} = require('playwright-core')
+const assert = require('node:assert/strict')
+async function test(browser, port, lang) {
+  const page = await browser.newPage({viewport:{width:1728,height:1266}})
+  const origin = 'http://localhost:' + Number(port) + '/'
+  const errors = []
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort())
+  const base = origin+'index.php?route=product/category&language='+lang+'&path=8001_8002&sort=p.model&order=DESC&limit=10&ocf_brand=8101&ocf_o804=8201'
+  const total = n=>page.waitForFunction(n=>document.querySelector('b[data-total]').textContent===String(n),n)
+  const guide = page.locator('[data-guide]')
+  const stock = page.locator('[name=ocf_stock]')
+  const group=key=>page.locator('[data-group="'+key+'"]')
+  const title=key=>group(key).locator('.ocf-section')
+  const selected=key=>group(key).locator('.ocf-selection')
+  const brand=group('brand').locator('input[value="8101"]')
+  try{
+    page.setDefaultTimeout(12000)
+    await page.goto(base)
+    const cookies=page.locator('#cookie button').first()
+    if(await cookies.isVisible()) await cookies.click()
+    await total(125)
+    await title('brand').press('Enter')
+    assert.ok(await brand.isHidden() && await stock.isVisible())
+    assert.equal(await title('brand').getAttribute('aria-expanded'),'false')
+    assert.ok(await selected('brand').isVisible())
+    assert.match(await selected('brand').innerText(),/OCF A/)
+    await stock.check()
+    await total(100)
+    await title('price').press('Space')
+    assert.ok(await stock.isHidden() && await selected('price').isVisible())
+    await guide.click()
+    assert.ok(await stock.isVisible() && await stock.isChecked())
+    await guide.click()
+    assert.ok(await stock.isHidden() && await brand.isHidden())
+    await page.locator('.ocf-apply').click()
+    await page.waitForURL(/ocf_stock/)
+    await total(100)
+    const ids=await page.locator('#product-list input[name=product_id]').evaluateAll(items=>items.map(el=>+el.value))
+    assert.deepEqual(ids,Array.from({length:1500},(_,i)=>1500-i).filter(i=>i%12===0 && i%5).slice(0,10).map(i=>10000+i))
+    await page.reload()
+    assert.ok(await stock.isHidden() && await brand.isHidden())
+    await title('price').click()
+    await page.locator('[name=ocf_max]').fill('144')
+    await total(20)
+    await title('price').click()
+    assert.match(await selected('price').innerText(),/144/)
+    await page.setViewportSize({width:320,height:820})
+    await page.locator('.ocf-open').click()
+    await title('price').click()
+    assert.ok(await stock.isChecked())
+    await stock.uncheck()
+    await title('price').click()
+    await page.keyboard.press('Escape')
+    await page.locator('.ocf-open').click()
+    assert.doesNotMatch(await selected('price').innerText(),/144/)
+    await title('price').click()
+    assert.ok(await stock.isChecked())
+    assert.deepEqual(errors,[])
+    console.log(port,'PASS independent groups, active labels, keyboard, wizard, IDs, mobile cancel')
+  }finally{await page.close()}
+}
+;(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH})
+ try { for(const a of process.argv.slice(2)) {
+   try{await test(browser,...a.split(','))}catch(e){console.error(a,e.message.slice(0,300),e.stack.match(/groups.cjs:\d+/)?.[0]);process.exitCode=1}
+ } }
+ finally {await browser.close()}
+})()

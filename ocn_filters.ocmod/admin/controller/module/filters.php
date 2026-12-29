@@ -159,6 +159,7 @@ class Filters extends \Opencart\System\Engine\Controller {
 		$data['catalog_groups'] = $this->model_extension_ocn_filters_module_filters->groups();
 		$profiles = $model->profiles($store) + ($data['settings']['module_filters_profiles'] ?? []);
 		$data['profiles'] = json_encode((object)array_intersect_key($profiles, $available));
+		$data['values_url'] = $this->url->link(self::ROUTE . '.values', $token);
 		$data['preview_url'] = $this->url->link(self::ROUTE . '.preview', $token);
 		$data['revision'] = $this->revision($data['settings'], $profiles, $acl);
 		$data['save'] = $this->url->link(self::ROUTE . '.save', $token);
@@ -193,6 +194,27 @@ class Filters extends \Opencart\System\Engine\Controller {
 		return hash('sha256', json_encode([$settings,$profiles,$acl]));
 	}
 
+	public function values(): void {
+		$this->load->language(self::ROUTE);
+		$this->response->addHeader('Content-Type: application/json');
+		$this->response->addHeader('Cache-Control: no-store');
+		$this->response->setOutput('{}');
+		$store = $this->store();
+		$key = $this->request->get['group'] ?? '';
+		$scope = $this->request->get['scope'] ?? '';
+		if ($store < 0 || !is_string($key) || !is_string($scope) || !$this->user->hasPermission('access', self::ROUTE)) return;
+		$this->load->model('setting/setting');
+		$acl = $this->model_setting_setting->getSetting('ocf_access', $store)['ocf_access'] ?? [];
+		$this->load->model('extension/ocn_filters/module/filters');
+		$model = $this->model_extension_ocn_filters_module_filters;
+		if (!$this->allowed($acl, $scope) || !in_array($scope, $model->scopes($store), true)) return;
+		$rule = $this->posted('rule') ?? [];
+		if (array_diff_key($rule, array_flip(Rules::FIELDS)) ||
+			!$this->valid(self::DEFAULTS + ['module_filters_profiles'=>[$scope=>array_combine(
+				array_map(static fn($k) => $key . '.' . $k, array_keys($rule)), $rule)]])) return;
+		$this->response->setOutput(json_encode($model->choices($store, $key, $rule)));
+	}
+
 	public function preview(): void {
 		$this->response->addHeader('Content-Type: application/json');
 		$this->response->addHeader('Cache-Control: no-store');
@@ -215,18 +237,20 @@ class Filters extends \Opencart\System\Engine\Controller {
 		foreach ($profiles as $scope => $fields) {
 			if (!preg_match('/^(search|manufacturer|special|c[1-9][0-9]{0,9})$/D', $scope) || !is_array($fields)) return false;
 			foreach ($fields as $key => $value) {
-				if (preg_match('/^(brand|deal|category|warehouse|fresh|rating|reviews|tag|weight|length|width|height|[afo][1-9][0-9]{0,9})[.](ru-ru|en-gb|order|visible|mode|pins|separator|aliases|numeric|unit|days)$/D', $key, $match)) {
+				if (preg_match('/^(brand|deal|category|warehouse|fresh|rating|reviews|tag|weight|length|width|height|[afo][1-9][0-9]{0,9})[.](ru-ru|en-gb|order|visible|requires|mode|pins|items|separator|aliases|numeric|convert|unit|days)$/D', $key, $match)) {
 					if (!is_string($value) || !match ($match[2]) {
-						'mode' => in_array($value, ['multi','single','search','color','logo','range'], true)
+						'mode' => in_array($value, ['multi','single','search','color','logo','range','tiles','image'], true)
 							&& ($value !== 'logo' || $match[1] === 'brand') && ($value !== 'range' || $match[1][0] === 'a'),
+						'items' => Rules::validItems($value),
 						'pins' => mb_strlen($value) <= 400 && !preg_match('/[<>[:cntrl:]]/u', $value),
 						'days' => $match[1] === 'fresh' && preg_match('/^[1-9]\d{0,3}$/D', $value),
 						'separator' => $match[1][0] === 'a' && in_array($value, ['none',',',';','|','line'], true),
-						'numeric' => $match[1][0] === 'a' && in_array($value,['1','0'],true),
+						'convert','numeric' => $match[1][0] === 'a' && in_array($value,['1','0'],true),
 						'unit' => $match[1][0] === 'a' && mb_strlen($value)<=20 && !preg_match('/[<>[:cntrl:]]/u',$value),
 						'aliases' => $match[1][0] === 'a' && mb_strlen($value)<=2000 && !preg_match('/[<>\x00-\x09\x0B\x0C\x0E-\x1F]/u',$value)
 							&& Rules::dictionary($value) !== null,
 						'order' => preg_match('/^[0-9]{1,3}$/D', $value),
+						'requires' => preg_match('/^(none|brand|deal|category|warehouse|fresh|rating|reviews|tag|weight|length|width|height|[afo][1-9][0-9]{0,9})$/D',$value),
 						'visible' => in_array($value, ['1','0'], true),
 						default => trim($value) !== '' && mb_strlen($value) <= 80 && !preg_match('/[<>[:cntrl:]]/u', $value)
 					}) return false;
@@ -359,6 +383,8 @@ class Filters extends \Opencart\System\Engine\Controller {
 			return;
 		}
 		$view = dirname(__DIR__,2) . '/view/';
+		$this->load->model('extension/ocn_filters/module/filters');
+		$data['rule_groups'] = $this->model_extension_ocn_filters_module_filters->groups();
 		$data['page_script'] = filemtime($view . 'javascript/landing.js');
 		$data['batch_script'] = filemtime($view . 'javascript/batch.js');
 		$this->document->addStyle('../extension/ocn_filters/admin/view/stylesheet/filters.css?v=' . filemtime($view . 'stylesheet/filters.css'));
@@ -389,9 +415,29 @@ class Filters extends \Opencart\System\Engine\Controller {
 			$kind = $post['kind'] ?? '';
 			$this->load->model('extension/ocn_filters/module/batch');
 			$batch = $this->model_extension_ocn_filters_module_batch;
-			if ($kind === 'inspect') {
+			if ($kind === 'stats' || $kind === 'stats_toggle') {
+				require_once DIR_EXTENSION . 'ocn_filters/system/library/stats.php';
+				$this->load->model('setting/setting');
+				$days = $post['days'] ?? '30';
+				$category = $post['category'] ?? '0';
+				if (!in_array($days,['1','7','14','30'],true) || !preg_match('/^(?:-1|-2|0|[1-9]\d{0,9})$/D',$category)) {
+					throw new \InvalidArgumentException('batch_format');
+				}
+				$code = \OcnFilters\Stats::code($store);
+				$active = !empty($this->model_setting_setting->getSetting($code,$store)[$code]);
+				if ($kind === 'stats_toggle') {
+					if (!in_array($post['enabled'] ?? '', ['0','1'], true)) throw new \InvalidArgumentException('batch_format');
+					$active = $post['enabled'] === '1';
+					if ($active) \OcnFilters\Stats::setup($this->db);
+					$this->model_setting_setting->editSetting($code, $active ? [$code=>'1'] : [], $store);
+				}
+				$result = ['enabled'=>$active, 'report'=>$active ? \OcnFilters\Stats::report($this->db,$store,(int)$days,(int)$category) : []];
+				if ($active) $result['labels'] = \OcnFilters\Stats::labels($this->db,(int)$this->config->get('config_language_id'),$result['report']);
+			} elseif ($kind === 'inspect') {
 				$this->load->model('extension/ocn_filters/module/diagnostics');
 				$result = $this->model_extension_ocn_filters_module_diagnostics->inspect($store,$post['page'] ?? '');
+			} elseif (in_array($kind,['map_options','map_values'],true)) {
+				$result = $batch->mapping($store,$post);
 			} elseif ($kind === 'history') {
 				$result = ['history'=>$batch->history($store)];
 				foreach ($result['history'] as &$item) $item['label'] = $this->language->get('batch_' . $item['kind']);
@@ -472,6 +518,10 @@ class Filters extends \Opencart\System\Engine\Controller {
 				return;
 			}
 		}
+		if (!$model->validDependencies($profiles)) {
+			$this->fail('error_dependency');
+			return;
+		}
 		$rules = $acl;
 		if (isset($this->request->post['access_rules'])) {
 			$rules = $this->posted('access_rules');
@@ -494,7 +544,7 @@ class Filters extends \Opencart\System\Engine\Controller {
 			$fields = $profiles[$scope] ?? [];
 			$before = $old[$scope] ?? [];
 			foreach ($fields + $before as $key => $_value) {
-				if (($fields[$key] ?? null) === ($before[$key] ?? null) || !preg_match('/^(a[1-9][0-9]*)[.](aliases|numeric|unit|separator)$/D',$key,$m)) continue;
+				if (($fields[$key] ?? null) === ($before[$key] ?? null) || !preg_match('/^(a[1-9][0-9]*)[.](aliases|numeric|convert|unit|separator)$/D',$key,$m)) continue;
 				$changes[$scope][$m[1]] = true;
 			}
 		}
@@ -545,6 +595,12 @@ class Filters extends \Opencart\System\Engine\Controller {
 						$this->valid($data + array_diff_key(self::DEFAULTS, array_flip(['module_filters_status','module_filters_price','module_filters_stock','module_filters_brand','module_filters_options','module_filters_attributes','module_filters_counts']))));
 				} else {
 					$valid = !$data || (array_keys($data) === [$group] && $this->valid(self::DEFAULTS + ['module_filters_profiles'=>[$scope=>$data[$group]]]));
+				}
+				if ($valid && $scope !== 'default') {
+					$model = $this->model_extension_ocn_filters_module_filters;
+					$profiles = $model->profiles($store);
+					$profiles[$scope] = $data[$group] ?? [];
+					if (!$model->validDependencies($profiles)) return [$this->language->get('error_dependency')];
 				}
 				return $valid ? [] : [$this->language->get('error_settings')];
 			}

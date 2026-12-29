@@ -42,6 +42,22 @@ case('special', dict(stock=1, max=100, brand=8101), lambda i: i % 6 == 0 and i %
 case('invalid-deal', dict(deal=2, max=30), lambda i: (i if i % 6 else i / 2) <= 30)
 
 
+if '--gaps' in sys.argv:
+    cases.clear()
+    for runs in (8, 9):
+        path = str(8086 + runs)
+        excluded = {12, 24, 36, 48, 72, 84, 96}
+        if runs == 9:
+            excluded.add(108)
+        case(f'runs-{runs}', dict(**stock, o804=8201),
+             lambda i: i not in excluded and i % 12 == 0 and i % 5, limit=25, path=path)
+        case(f'pair-{runs}', dict(brand='8101,8102', o804='8201,8202', max=150),
+             lambda i: i not in excluded and i % 3 != 2 and i % 4 in (0, 1)
+             and (i / 2 if i % 6 == 0 else i) <= 150, path=path)
+        case(f'absent-{runs}', dict(**stock, o804=8201, min=6, max=6),
+             lambda i: False, path=path)
+
+
 def require(value, message):
     if not value:
         raise ValueError(message)
@@ -64,9 +80,22 @@ def check(item):
         require(ids == wanted, f'{name} page {page} IDs {len(ids)} {ids[:5]} expected {len(wanted)} {wanted[:5]}')
         if name == 'hidden':
             require('name="ocf_f801[]"' not in body, 'hidden group visible')
+        if name.startswith('runs-') and page == 1:
+            preview = html.unescape(re.search('data-preview="([^"]+)"', body)[1]).replace(origin, base)
+            require(preview.startswith(base), 'unexpected preview host')
+            with client.open(preview + '&ocf_brand=8101&ocf_stock=1&ocf_o804=8201', timeout=90) as response:
+                data = json.load(response)
+            require(data['total'] == len(expected) and data['counts']['ocf_o804[]:8201'] == len(expected)
+                    and data['counts']['ocf_o804[]:8202'] == 100, 'gap counters')
         if name == 'stock' and page == 1:
             label = 'OCF RU' if lang == 'ru-ru' else 'OCF shades'
-            require(re.search('class="ocf-group" role="group" aria-label="([^"]+)"', body)[1] == label, 'label/order')
+            groups = re.findall('class="ocf-group" data-group="([^"]+)"[^>]* role="group" aria-label="([^"]+)"', body)
+            if '--dependencies' in sys.argv:
+                parent = 'Производитель' if lang == 'ru-ru' else 'Brand'
+                require(groups[:2] == [('brand', parent), ('o804', label)], 'dependency order '+str(groups[:2]))
+                require(groups.index(('o804', label)) < next(i for i, g in enumerate(groups) if g[0]=='f801'), 'chain order')
+            else:
+                require(groups[0] == ('o804', label), 'label/order')
             preview = html.unescape(re.search('data-preview="([^"]+)"', body)[1])
             preview = preview.replace(origin, base)
             require(preview.startswith(base), 'unexpected preview host')

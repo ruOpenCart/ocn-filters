@@ -143,12 +143,15 @@ class Filters extends \Opencart\System\Engine\Controller {
 
 
 	private function calculate(string $page, array $query, string $method, bool $special, array &$output, bool $scoped): void {
+		$start = getenv('OCN_FILTERS_TIMING') === '1' ? hrtime(true) : null;
 		$enabled = $this->options($page, $query);
 		$display = $enabled['display'];
 		$fixed = $this->config->get('ocf_fixed');
 		$selection = $this->selection($enabled, is_array($fixed) ? $fixed : null);
 		$currency = $this->session->data['currency'];
 		$prices = $offsets = $deals = [];
+		$preview = (bool)$this->config->get('ocf_preview');
+		$tax = $this->config->get('config_tax');
 		$complete = !$scoped && !$query['start'] && count($output) < $query['limit'];
 		$batch = $query;
 		$batch['limit'] = self::BATCH;
@@ -156,25 +159,26 @@ class Filters extends \Opencart\System\Engine\Controller {
 		$first = [];
 		do {
 			$rows = $complete ? $output : $this->model_catalog_product->{$method}($batch);
-			if (!$batch['start'] && !$this->config->get('ocf_preview')) $first = $rows;
+			if (!$batch['start'] && !$preview) $first = $rows;
 			foreach ($rows as $row) {
 				$id = (int)$row['product_id'];
 				$price = (float)$row['special'] ?: (float)$row['price'];
-				$price = $this->tax->calculate($price, $row['tax_class_id'], $this->config->get('config_tax'));
+				$price = $this->tax->calculate($price, $row['tax_class_id'], $tax);
 				$prices[$id] = (float)$this->currency->format($price, $currency, 0, false);
-				$offsets[$id] = $batch['start'];
+				if (!$preview) $offsets[$id] = $batch['start'];
 				if ($enabled['offers'] && ($special || (float)$row['special'] > 0)) $deals[$id] = true;
 			}
 			$batch['start'] += self::BATCH;
 		} while (!$complete && count($rows) === self::BATCH);
 
 		$this->load->model('extension/ocn_filters/module/filters');
+		if ($start !== null) $loaded = hrtime(true);
 		$facets = $this->model_extension_ocn_filters_module_filters->facets($prices, $selection, $enabled, $deals);
 		$facets['groups'] = array_values(array_filter($facets['groups'],
 			static fn($group) => ($display[$group['key']]['visible'] ?? '1') !== '0'));
 		usort($facets['groups'], static fn($a, $b) =>
 			(int)($display[$a['key']]['order'] ?? 500) <=> (int)($display[$b['key']]['order'] ?? 500));
-		if ($page !== self::PROMOTION && ($selection || $scoped) && !$this->config->get('ocf_preview')) {
+		if ($page !== self::PROMOTION && ($selection || $scoped) && !$preview) {
 			$wanted = array_slice($facets['ids'], max(0, $query['start']), max(1, $query['limit']));
 			$found = [];
 			foreach (array_unique(array_intersect_key($offsets, array_flip($wanted))) as $offset) {
@@ -186,6 +190,12 @@ class Filters extends \Opencart\System\Engine\Controller {
 				}
 			}
 			$output = array_values($found);
+		}
+		if ($start !== null) {
+			$this->config->set('ocf_durations', [
+				'source' => $loaded - $start,
+				'match' => hrtime(true) - $loaded
+			]);
 		}
 		$this->config->set('ocf_listing', compact('facets', 'selection', 'enabled', 'query', 'currency', 'page', 'display'));
 	}
@@ -201,7 +211,7 @@ class Filters extends \Opencart\System\Engine\Controller {
 	private function metadata(array &$data, array $state, array $page): void {
 		$head = $data['header'] ?? '';
 		$number = max(1, (int)($this->request->get['page'] ?? 1));
-		$index = $page && $state['facets']['ids'];
+		$index = $page && empty($page['noindex']) && $state['facets']['ids'];
 		if (!$index) {
 			if (!preg_match('~<meta\b[^>]*\bname=["\']robots["\'][^>]*noindex~i', $head)) {
 				$head = preg_replace('~<meta\b[^>]*\bname=["\']robots["\'][^>]*>~i', '', $head);
@@ -277,7 +287,7 @@ class Filters extends \Opencart\System\Engine\Controller {
 		$parts = [];
 		foreach ($pages as $p) {
 			$lang = $languages[$p['language']] ?? '';
-			if ($lang && $p['live']) {
+			if ($lang && $p['live'] && empty($p['noindex'])) {
 				$href = $this->url->link(Collections::ROUTE . '.sitemap',['language'=>$lang]);
 				$parts[$lang] = '<sitemap><loc>' . $href . '</loc></sitemap>';
 			}
@@ -298,6 +308,18 @@ class Filters extends \Opencart\System\Engine\Controller {
 		}
 		if (empty($state['selection'])) {
 			return;
+		}
+		$store = (int)$this->config->get('config_store_id');
+		if (!$landing && isset($data['header']) && empty($state['query']['start']) && !$this->config->get('ocf_preview')
+			&& !$this->config->get('ocf_recorded') && $this->config->get('ocfstat' . $store)
+			&& ($this->request->server['REQUEST_METHOD'] ?? '') === 'GET') {
+			$this->config->set('ocf_recorded', true);
+			require_once DIR_EXTENSION . 'ocn_filters/system/library/stats.php';
+			try {
+				\OcnFilters\Stats::record($this->db, $store, $state);
+			} catch (\Throwable $e) {
+				$this->log->write('OCN Filters statistics unavailable');
+			}
 		}
 		if (isset($data['header'])) $this->metadata($data,$state,$landing);
 		$params = [];

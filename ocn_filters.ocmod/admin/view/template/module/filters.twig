@@ -99,10 +99,19 @@
               <div>
                 <div aria-live="polite" data-result data-products="{{ text_products }}" data-disabled="{{ text_disabled }}"></div>
                 <small>{{ text_preview_help }}</small>
+                <div data-sample hidden>
+                  <p class="form-text">{{ text_sample_help }}</p>
+                  <div class="row g-2" data-examples></div>
+                </div>
               </div>
             </div>
             <p data-locked-note hidden>{{ text_readonly }}</p>
             <fieldset data-options{% if not can_modify %} disabled{% endif %}>
+            <details class="ocfv mb-3" data-group-order>
+              <summary>{{ text_sort_groups }}</summary>
+              <p class="form-text">{{ help_sort_groups }}</p>
+              <div class="ocfv-list" data-order-list></div>
+            </details>
             <div class="filters-grid">
               {% for locale in ['ru-ru','en-gb'] %}
                 <label>{{ text_label }} ({{ locale }})<input class="form-control" data-prop="{{ locale }}" maxlength="80"><small></small></label>
@@ -112,10 +121,16 @@
                 <option value="">{{ text_inherit }}</option><option value="1">{{ text_show }}</option><option value="0">{{ text_hide }}</option>
               </select><small></small></label>
             </div>
+            <label class="d-block mt-3">{{ text_requires }}
+              <select class="form-select" data-prop="requires">
+                <option value="">{{ text_inherit }}</option><option value="none">{{ text_independent }}</option>
+              </select><small></small>
+            </label>
+            <div class="form-text">{{ help_requires }}</div>
             <div class="filters-grid mt-3" data-list-controls>
               <label>{{ text_mode }}<select class="form-select" data-prop="mode">
                 <option value="">{{ text_inherit }}</option>
-                {% for key in ['multi','single','search','color','logo','range'] %}<option value="{{ key }}">{{ _context['mode_' ~ key] }}</option>{% endfor %}
+                {% for key in ['multi','single','search','color','logo','range','tiles','image'] %}<option value="{{ key }}">{{ _context['mode_' ~ key] }}</option>{% endfor %}
               </select><small></small></label>
               <label>{{ text_pins }}<input class="form-control" data-prop="pins" maxlength="400"><small></small></label>
               <label data-fresh-days hidden>{{ text_days }}<input class="form-control" type="number" min="1" max="9999" placeholder="30" data-prop="days"><small></small></label>
@@ -132,10 +147,33 @@
                   <option value="">{{ text_inherit }}</option><option value="0">{{ text_string }}</option><option value="1">{{ text_number }}</option>
                 </select><small></small></label>
                 <label>{{ text_unit }}<input class="form-control" data-prop="unit" maxlength="20"><small></small></label>
+                <label>{{ text_convert }}<select data-prop="convert" class="form-select">
+                  <option value="">{{ text_inherit }}</option><option value="1">{{ text_convert_on }}</option><option value="0">{{ text_convert_off }}</option>
+                </select><small></small></label>
                 <label>{{ text_aliases }}<textarea class="form-control" rows="3" data-prop="aliases" maxlength="2000"></textarea><small></small></label>
               </div>
-              <p class="form-text">{{ text_parse_help }}</p>
+              <p class="form-text">{{ text_parse_help }} {{ help_convert }}</p>
             </div>
+            <details class="ocfv mt-3" data-appearance data-url="{{ values_url }}" data-up="{{ text_up|e }}" data-down="{{ text_down|e }}" data-limit="{{ text_limit_items|e }}" data-empty="{{ text_no_items|e }}" data-error="{{ error_items|e }}">
+              <summary>{{ text_appearance }}</summary>
+              <p class="form-text">{{ help_appearance }}</p>
+              <div class="d-flex flex-wrap gap-2 mb-2">
+                <input type="search" class="form-control" data-find-item placeholder="{{ text_find_item|e }}" aria-label="{{ text_find_item|e }}"/>
+                <button type="button" data-reload-items class="btn btn-outline-primary">{{ text_load_items }}</button>
+                <button type="button" data-reset-items class="btn btn-outline-secondary">{{ text_restore_items }}</button>
+              </div>
+              <p role="status" data-items-status></p>
+              <div class="ocfv-list" data-items-list></div>
+              <template data-item-template>
+                <div class="ocfv-row">
+                  <strong></strong>
+                  {% for locale in ['ru-ru','en-gb'] %}<label>{{ locale }}<input type="text" class="form-control" data-item="{{ locale }}" maxlength="80"/></label>{% endfor %}
+                  <label>{{ text_swatch }}<span class="d-flex gap-1"><input type="color" data-palette/><input class="form-control" data-item="color" placeholder="#RRGGBB" maxlength="7" pattern="#[0-9a-fA-F]{6}"/></span></label>
+                  <label>{{ text_picture }}<input class="form-control" data-item="image" placeholder="catalog/…" maxlength="240"/></label>
+                  <label><input type="checkbox" data-item="hidden"/> {{ text_hide_value }}</label>
+                </div>
+              </template>
+            </details>
             <p class="form-text" data-original="{{ text_original }}">{{ text_group_help }}</p>
             <p>{{ text_shared }}</p>
             <div class="filters-grid">
@@ -157,10 +195,31 @@
             {% if can_modify %}
               <details class="mt-3">
                 <summary>{{ text_bulk }}</summary>
+                <div class="row g-2 mt-2">
+                  <label class="col-md-5">{{ text_bulk_mode }}
+                    <select class="form-select" data-bulk-mode>
+                      <option value="all">{{ text_bulk_all }}</option>
+                      <option value="group">{{ text_bulk_one }}</option>
+                      <option value="flag">{{ text_bulk_flag }}</option>
+                    </select>
+                  </label>
+                  <label class="col-md-4" hidden data-bulk-setting>{{ text_bulk_flag }}
+                    <select class="form-select" data-bulk-field>
+                      {% for key in ['price','stock','brand','options','attributes','native','offers','category','warehouse','fresh','rating','reviews','tag','weight','length','width','height','counts'] %}<option value="{{ key }}">{{ _context['entry_' ~ key] }}</option>{% endfor %}
+                    </select>
+                  </label>
+                  <label class="col-md-3" hidden data-bulk-setting>{{ text_show }}
+                    <select class="form-select" data-bulk-value>
+                      <option value="1">{{ text_show }}</option><option value="0">{{ text_hide }}</option><option value="">{{ text_inherit }}</option>
+                    </select>
+                  </label>
+                </div>
+                <p class="form-text" data-bulk-source></p>
                 <label class="d-block my-3">{{ text_targets }}<select class="form-select" multiple size="6" data-targets></select></label>
                 <strong>{{ text_affected }}</strong>
                 <ul data-affected aria-live="polite"></ul>
                 <button type="button" class="btn btn-outline-primary" data-bulk data-confirm="{{ text_confirm_bulk|e }}" disabled>{{ text_apply_bulk }}</button>
+                <button type="button" class="btn btn-outline-secondary" data-bulk-undo hidden>{{ text_bulk_undo }}</button>
               </details>
             {% endif %}
             </fieldset>

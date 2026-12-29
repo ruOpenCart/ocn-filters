@@ -79,6 +79,7 @@ class Landing extends \Opencart\System\Engine\Model {
 				$page['category'] = (int)($post['category'] ?? 0);
 				$page['language'] = (int)($post['language'] ?? 0);
 				$page['popular'] = !empty($post['popular']);
+				if (!empty($post['noindex'])) $page['noindex'] = true;
 				$page['filters'] = Collections::parse($page['source'], $page['category']);
 				if (!$page['filters'] || !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $page['slug']) || $page['slug']==='picks') return 'error_page';
 				if ($page['image'] !== '' && (!preg_match('~^catalog/[\pL\pN._ /-]+\.(?:gif|jpe?g|png|webp)$~iuD', $page['image'])

@@ -68,10 +68,15 @@
             })
           }
         }
-        if (!back && url.href !== location.href) history.pushState({ ocf: url.href }, '', url)
+        if (!back && url.href !== location.href) history.pushState({ ocf: url.href, ocnFolded: history.state?.ocnFolded }, '', url)
         old[0].before(...fresh)
         old.forEach(node => node.remove())
-        root.replaceWith(filter)
+        // A mobile filter may temporarily live outside its layout column.
+        const slot = page.querySelector('[data-ocf-slot]')
+        if (slot) {
+          slot.replaceWith(filter)
+          root.remove()
+        } else root.replaceWith(filter)
         content.querySelector('h1').replaceWith(next.querySelector('h1'))
         document.title = doc.title
         const metadata = 'link[rel="canonical"], link[rel="prev"], link[rel="next"], meta[name="description"], meta[name="keywords"], meta[name="robots"], meta[property^="og:"]'
@@ -137,11 +142,39 @@
       stopPreview()
       if (dialog.open) dialog.close()
     }
+    const share = root.querySelector('.ocf-share')
+    if (share) {
+      const field = root.querySelector('.ocf-share-url')
+      const status = root.querySelector('.ocf-share-status')
+      let resetMessage
+      share.hidden = false
+      share.addEventListener('click', async () => {
+        clearTimeout(resetMessage)
+        status.textContent = ''
+        field.hidden = true
+        try {
+          await navigator.clipboard.writeText(field.value)
+          status.textContent = share.dataset.copied
+          resetMessage = setTimeout(() => { status.textContent = '' }, 3000)
+        } catch {
+          if (options.signal.aborted) return
+          status.textContent = share.dataset.manual
+          field.hidden = false
+          field.focus()
+          field.select()
+        }
+      }, options)
+      lifecycle.signal.addEventListener('abort', () => clearTimeout(resetMessage))
+    }
     const form = root.querySelector('form')
+    // A theme may copy the previous draft into the incoming document.
+    // The server-rendered defaults match this URL, including Back and Forward.
+    form.reset()
     const dialog = root.querySelector('dialog')
     const open = root.querySelector('.ocf-open')
     const notice = document.createElement('div')
     notice.className = 'ocf-loading'
+    notice.classList.toggle('ocf-basic-loading', root.hasAttribute('data-ocf-basic'))
     notice.setAttribute('role', 'status')
     function loading(active) {
       root.toggleAttribute('data-ocf-updating', active)
@@ -162,7 +195,9 @@
     const column = root.closest('#column-left, #column-right')
     const content = document.getElementById('content')
     if (column && content) {
-      const anchor = document.createComment('ocn filters')
+      const anchor = document.createElement('span')
+      anchor.hidden = true
+      anchor.dataset.ocfSlot = ''
       root.before(anchor)
       const place = () => {
         if (getComputedStyle(column).display === 'none') {
@@ -172,6 +207,15 @@
       place()
       window.addEventListener('resize', place, options)
     }
+
+    // AI Simple supplies its own button and uses the same history flag.
+    function fold(collapsed) {
+      const button = form.querySelector('.ocf-fold')
+      root.classList.toggle('ocn-folded', collapsed)
+      button.setAttribute('aria-expanded', String(!collapsed))
+      button.querySelector('span').textContent = collapsed ? button.dataset.unfold : button.dataset.fold
+    }
+    fold(!!history.state?.ocnFolded)
 
     function drawPrices(bins) {
       const chart = form.querySelector('.ocf-prices')
@@ -205,7 +249,194 @@
       form.addEventListener('pointerover', describe)
     }
     let timer, pending
+    // The same form drives both modes, including hidden steps and their counts.
+    const toolbar = form.querySelector('.ocf-wizard')
+    if (toolbar && form.querySelector('.ocf-grid').children.length > 1) toolbar.hidden = false
+    const autoKey = 'ocn.filters.auto'
+    function syncAuto() {
+      try {
+        form.querySelector('[data-auto-apply]').setAttribute('aria-pressed', String(sessionStorage.getItem(autoKey) === '1'))
+      } catch {}
+    }
+    syncAuto()
+    function automatic() {
+      const button = form.querySelector('[data-auto-apply]')
+      return !dialog.open && button?.getAttribute('aria-pressed') === 'true' && button.getClientRects().length > 0
+    }
+    const usesDependencies = !!form.querySelector('[data-requires]')
+    const availableSteps = grid => [...grid.children].filter(group=>!group.hasAttribute('data-waiting'))
+    function syncDependencies() {
+      if (!usesDependencies) return
+      const grid = form.querySelector('.ocf-grid')
+      const current = grid.querySelector('[data-group]:not([hidden])')
+      const selected = new Set()
+      const blocked = new Set()
+      for (const group of grid.children) {
+        const key = group.dataset.group
+        const parent = group.dataset.requires
+        const hasValue = [...group.querySelectorAll('input:checked, input[type=number]')].some(input=>input.value!=='')
+        if (hasValue) selected.add(key)
+        const waiting = !!parent && !hasValue && !selected.has(parent)
+        group.toggleAttribute('data-waiting',waiting)
+        if (waiting) blocked.add(key)
+        group.hidden = waiting
+      }
+      // The bar outside a modal reflects the applied URL, never the temporary mobile draft.
+      if (!dialog.open) {
+        for (const button of root.querySelectorAll('[data-jump]')) button.hidden = blocked.has(button.dataset.jump)
+      }
+      if (grid.classList.contains('ocf-guided')) {
+        stepTo(Math.max(0,availableSteps(grid).indexOf(current)),false)
+      } else {
+        const search = form.querySelector('.ocf-lookup')
+        if (search.value) lookup(search)
+      }
+    }
+    function stepTo(index, focus=true) {
+      const grid = form.querySelector('.ocf-grid')
+      const steps = availableSteps(grid)
+      const guided = index >= 0
+      clearLookup()
+      form.querySelector('.ocf-lookup').hidden = guided
+      form.querySelector('[data-auto-apply]').hidden = guided
+      const guide = form.querySelector('[data-guide]')
+      const progress = form.querySelector('[data-progress]')
+      guide.setAttribute('aria-pressed', String(guided))
+      guide.textContent = guided ? guide.dataset.end : guide.dataset.start
+      grid.classList.toggle('ocf-guided', guided)
+      steps.forEach((group, i) => { group.hidden = guided && i !== index })
+      form.querySelector('[data-prev]').hidden = index <= 0
+      form.querySelector('[data-next]').hidden = !guided || index === steps.length - 1
+      progress.textContent = guided ? progress.dataset.step + ' ' + (index+1) + ' / ' + steps.length : ''
+      if (guided && focus) {
+        grid.scrollTop = 0
+        const heading = steps[index].querySelector('strong') || steps[index]
+        heading.tabIndex = -1
+        heading.focus({ preventScroll: true })
+      }
+    }
+    // Remember only group keys. Never persist draft values or search terms.
+    const scope = ['ocf-groups', location.pathname, ...['route','path','manufacturer_id','module_id']
+      .map(key => form.elements.namedItem(key)?.value || '')].join(':')
+    let folded = new Set()
+    try {
+      const keys = JSON.parse(sessionStorage.getItem(scope))
+      if (Array.isArray(keys)) folded = new Set(keys)
+    } catch {}
+    function summary(group) {
+      const label = group?.querySelector('.ocf-selection')
+      if (!label) return
+      const choices = []
+      for (const input of group.querySelectorAll('input:checked, input[type=number]')) {
+        if (!input.value) continue
+        choices.push(input.type === 'number'
+          ? input.closest('label').textContent.trim() + ' ' + input.value
+          : input.closest('label').querySelector('span').textContent.trim())
+      }
+      label.textContent = choices.join(', ')
+      label.title = label.textContent
+      group.querySelector('.ocf-clear-group').hidden = !choices.length
+    }
+    function displayGroup(group) {
+      const button = group.querySelector('.ocf-section')
+      if (!button) return
+      const closed = folded.has(group.dataset.group)
+      group.classList.toggle('ocf-collapsed', closed)
+      button.setAttribute('aria-expanded', String(!closed))
+      summary(group)
+    }
+    function changeGroup(group, closed) {
+      if (closed) folded.add(group.dataset.group)
+      else folded.delete(group.dataset.group)
+      try { sessionStorage.setItem(scope, JSON.stringify([...folded])) } catch {}
+      displayGroup(group)
+    }
+    for (const group of form.querySelectorAll('[data-group]')) {
+      const title = group.querySelector('strong')
+      if (!title) continue
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'ocf-section'
+      const name = document.createElement('span')
+      name.textContent = title.textContent
+      const selected = document.createElement('small')
+      selected.className = 'ocf-selection'
+      const icon = document.createElement('i')
+      icon.className = 'fa-solid fa-chevron-down'
+      icon.setAttribute('aria-hidden','true')
+      button.append(name,icon,selected)
+      const reset = document.createElement('button')
+      reset.type = 'button'
+      reset.className = 'ocf-clear-group'
+      reset.textContent = form.dataset.resetGroup
+      const stock = group.querySelector('[name=ocf_stock] + span')
+      reset.setAttribute('aria-label', [form.dataset.resetGroup, name.textContent, stock?.textContent].filter(Boolean).join(' · '))
+      title.after(reset)
+      group.prepend(button)
+      displayGroup(group)
+    }
+    form.addEventListener('invalid', event => {
+      const group = event.target.closest('[data-group]')
+      if (!group) return
+      clearLookup()
+      if (group.hidden) stepTo(availableSteps(group.parentElement).indexOf(group))
+      if (group.classList.contains('ocf-collapsed')) changeGroup(group,false)
+    }, true)
     const original = form.cloneNode(true)
+    const fields = 'input[name^="ocf_"], input[data-bound]'
+    const applied = original.querySelectorAll(fields)
+    let draft = null
+    function forgetDraft() {
+      draft = null
+      form.querySelector('.ocf-redo').hidden = true
+    }
+    function changed() {
+      return Array.from(form.querySelectorAll(fields)).some((input, i) =>
+        input.checked !== applied[i].checked || (input.type === 'number' &&
+          (input.validity.badInput || input.value !== applied[i].value)))
+    }
+    function undoChanges() {
+      // A partially typed number cannot be read back through input.value.
+      const inputs = [...form.querySelectorAll(fields)]
+      draft = inputs.some(input => input.validity.badInput) ? null :
+        inputs.map(input => ({checked: input.checked, value: input.value}))
+      restoreApplied()
+      const redo = form.querySelector('.ocf-redo')
+      redo.hidden = !draft
+      const target = draft ? redo : form.querySelector('.ocf-apply')
+      target.focus({preventScroll:true})
+    }
+    function redoChanges() {
+      if (!draft) return
+      form.querySelectorAll(fields).forEach((input, i) => {
+        if (input.type === 'checkbox' || input.type === 'radio') input.checked = draft[i].checked
+        else input.value = draft[i].value
+      })
+      forgetDraft()
+      for (const group of form.querySelectorAll('[data-group]')) summary(group)
+      // Restoring a draft must not start automatic navigation.
+      preview()
+      form.querySelector('.ocf-undo').focus({preventScroll:true})
+    }
+    function restoreApplied() {
+      stopPreview()
+      // Keep the live controls, wizard step and theme-specific search widgets.
+      form.querySelectorAll(fields).forEach((input, i) => {
+        const saved = applied[i]
+        if (input.type === 'checkbox' || input.type === 'radio') {
+          input.checked = saved.checked
+          const badge = input.parentNode.querySelector('small')
+          if (badge) badge.textContent = saved.parentNode.querySelector('small').textContent
+        } else input.value = saved.value
+        input.disabled = saved.disabled
+      })
+      const price = form.querySelector('.ocf-prices')
+      if (price) drawPrices(JSON.parse(price.dataset.bins))
+      for (const el of form.querySelectorAll('[data-total]')) el.textContent = original.querySelector('[data-total]').textContent
+      for (const group of form.querySelectorAll('[data-group]')) summary(group)
+      syncDependencies()
+      form.querySelector('.ocf-undo').hidden = true
+    }
     function limitGroup(group) {
       const more = group.querySelector('.ocf-more')
       const search = group.querySelector('.ocf-search')
@@ -220,10 +451,75 @@
           : !!more && !expanded && label.hasAttribute('data-tail') && !label.querySelector(':checked')
       }
     }
+    // Search only the current panel. Hidden controls still belong to the draft.
+    const normalize = text => text.trim().toLocaleLowerCase().replace(/ё/g, 'е').replace(/\s+/g,' ')
+    const names = new WeakMap()
+    function matches(node, term) {
+      if (!node) return false
+      if (!names.has(node)) names.set(node, normalize(node.textContent))
+      return names.get(node).includes(term)
+    }
+    function lookup(field) {
+      const term = normalize(field.value)
+      const grid = form.querySelector('.ocf-grid')
+      grid.classList.toggle('ocf-filtering', !!term)
+      let found = false
+      for (const group of grid.children) {
+        if (group.hasAttribute('data-waiting')) continue
+        const whole = !term || matches(group.querySelector('strong'), term)
+        let show = whole
+        if (term) {
+          for (const option of group.querySelectorAll('.ocf-option')) {
+            const hit = matches(option.querySelector('span'), term)
+            option.hidden = !whole && !hit
+            if (hit) show = true
+          }
+          if (show) {
+            group.classList.remove('ocf-collapsed')
+            group.querySelector('.ocf-section')?.setAttribute('aria-expanded','true')
+          }
+        } else {
+          limitGroup(group)
+          displayGroup(group)
+        }
+        group.hidden = !show
+        if (show) found = true
+      }
+      form.querySelector('.ocf-no-groups').hidden = found || !term
+      grid.scrollTop = 0
+    }
+    function clearLookup() {
+      const field = form.querySelector('.ocf-lookup')
+      if (field?.value) {
+        field.value = ''
+        lookup(field)
+      }
+    }
+    form.addEventListener('keydown', event => {
+      if (!event.target.matches('.ocf-lookup') || event.isComposing) return
+      if (event.key === 'Enter') event.preventDefault()
+      if (event.key === 'Escape' && event.target.value) {
+        event.preventDefault()
+        clearLookup()
+      }
+    })
+    function resetGroup(group) {
+      for (const input of group.querySelectorAll('input')) {
+        if (input.type === 'checkbox') input.checked = false
+        else if (input.type === 'radio') input.checked = input.value === ''
+        else if (input.type === 'range') input.value = /(_to|^max)$/.test(input.dataset.bound) ? input.max : input.min
+        else if (input.type === 'number' || input.type === 'search') input.value = ''
+      }
+      if (!group.closest('.ocf-filtering')) limitGroup(group)
+      const target = group.closest('.ocf-guided') ? group.querySelector('strong') : group.querySelector('.ocf-section')
+      target.focus({preventScroll:true})
+      group.querySelector('input[name]').dispatchEvent(new Event('input', {bubbles:true}))
+    }
     function refreshLists() {
       for (const group of form.querySelectorAll('.ocf-group')) limitGroup(group)
+      for (const group of form.querySelectorAll('[data-group]')) displayGroup(group)
+      syncDependencies()
     }
-    refreshLists()
 
     function stopPreview() {
       clearTimeout(timer)
@@ -231,20 +527,92 @@
       form.removeAttribute('aria-busy')
     }
 
+    let trigger = open
+    const quick = root.querySelector('.ocf-quick')
+    function density(compact) {
+      root.classList.toggle('ocf-dense', compact)
+      form.querySelector('.ocf-compact').setAttribute('aria-pressed',String(compact))
+    }
+    try { density(sessionStorage.getItem('ocf-compact')==='1') } catch {}
+    form.addEventListener('click', event => {
+      if (!event.target.closest('.ocf-compact')) return
+      const dense = !root.classList.contains('ocf-dense')
+      density(dense)
+      try { sessionStorage.setItem('ocf-compact',dense?'1':'0') } catch {}
+    })
+    quick.replaceChildren()
+    for (const group of form.querySelectorAll('[data-group]')) {
+      const title = group.querySelector('.ocf-section span, [name=ocf_stock] + span')
+      if (!title || group.hidden) continue
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.dataset.jump = group.dataset.group
+      button.textContent = title.textContent
+      button.setAttribute('aria-haspopup','dialog')
+      button.onclick = () => {
+        open.click()
+        trigger = button
+        const current = [...form.querySelectorAll('[data-group]')].find(el=>el.dataset.group===button.dataset.jump)
+        if (!current) return
+        changeGroup(current,false)
+        const control = current.querySelector('.ocf-section, input:not([type=hidden])')
+        control?.focus({preventScroll:true})
+        current.scrollIntoView({block:'start'})
+      }
+      quick.append(button)
+    }
+    refreshLists()
     open.addEventListener('click', () => {
+      trigger = open
       dialog.append(form)
+      density(root.classList.contains('ocf-dense'))
       dialog.showModal()
       if (notice.isConnected) loading(true)
     })
     dialog.addEventListener('close', () => {
+      forgetDraft()
       stopPreview()
       form.replaceChildren(...original.cloneNode(true).childNodes)
+      syncAuto()
       refreshLists()
       dialog.after(form)
+      fold(!!history.state?.ocnFolded)
       if (notice.isConnected) loading(true)
-      open.focus()
+      trigger.focus()
     })
     form.addEventListener('click', e => {
+      if (e.target.closest('.ocf-redo')) return redoChanges()
+      if (e.target.closest('.ocf-undo')) return undoChanges()
+      const clear = e.target.closest('.ocf-clear-group')
+      if (clear) {
+        resetGroup(clear.closest('[data-group]'))
+        return
+      }
+      const section = e.target.closest('.ocf-section')
+      if (section) {
+        changeGroup(section.closest('[data-group]'), section.getAttribute('aria-expanded') === 'true')
+        return
+      }
+      if (e.target.closest('.ocf-fold')) {
+        const collapsed = !root.classList.contains('ocn-folded')
+        fold(collapsed)
+        history.replaceState({ ...history.state, ocnFolded: collapsed }, '')
+        return
+      }
+      const control = e.target.closest('.ocf-wizard button')
+      if (control) {
+        if (control.hasAttribute('data-auto-apply')) {
+          const on = control.getAttribute('aria-pressed') !== 'true'
+          control.setAttribute('aria-pressed', String(on))
+          try { sessionStorage.setItem(autoKey, on ? '1' : '0') } catch {}
+          return
+        }
+        const grid = form.querySelector('.ocf-grid')
+        const index = availableSteps(grid).findIndex(group => !group.hidden)
+        if (control.hasAttribute('data-guide')) stepTo(grid.classList.contains('ocf-guided') ? -1 : 0)
+        else stepTo(index + (control.hasAttribute('data-next') ? 1 : -1))
+        return
+      }
       const bar = e.target.closest('.ocf-bars button')
       if (bar) {
         if (form.hasAttribute('aria-busy')) return
@@ -292,7 +660,15 @@
       if (root.dispatchEvent(new CustomEvent('ocf:apply', {
         bubbles: true, cancelable: true, detail: { url: url.href }
       }))) {
-        if (visit) visit(url, false, dialog.open ? '.ocf-open' : '.ocf-apply')
+        if (visit) {
+          const active = document.activeElement
+          let focus = dialog.open ? '.ocf-open' : '.ocf-apply'
+          if (automatic() && form.contains(active) && active.matches('input[name], input[data-bound]')) {
+            focus = active.dataset.bound ? '[data-bound="' + CSS.escape(active.dataset.bound) + '"]'
+              : 'input[name="' + CSS.escape(active.name) + '"]' + (active.type === 'number' ? '' : '[value="' + CSS.escape(active.value) + '"]')
+          }
+          visit(url, false, focus)
+        }
         else {
           loading(true)
           location.assign(url)
@@ -302,6 +678,10 @@
 
     // A draft supersedes a still-pending apply.
     form.addEventListener('input', event => {
+      if (event.target.matches('.ocf-lookup')) {
+        lookup(event.target)
+        return
+      }
       if (visit && navigation && content.hasAttribute('aria-busy')) {
         navigation?.abort()
         loading(false)
@@ -318,11 +698,25 @@
         const slider = form.querySelector('[data-bound="' + el.name.slice(4) + '"]')
         if (slider) slider.value = el.value || el.placeholder
       }
+      forgetDraft()
+      if (!changed()) return restoreApplied()
+      summary(el.closest('[data-group]'))
+      preview(el)
+    })
+    function preview(el) {
+      syncDependencies()
+      form.querySelector('.ocf-undo').hidden = false
       stopPreview()
       for (const input of form.querySelectorAll('input[type=checkbox], input[type=radio][value]:not([value=""])')) input.disabled = false
       for (const el of form.querySelectorAll('[data-total]')) el.textContent = '…'
       form.setAttribute('aria-busy', 'true')
+      const auto = el && automatic()
+      const delay = auto ? (el.type === 'number' ? 850 : 420) : 320
       timer = setTimeout(async () => {
+        if (auto && automatic() && !form.querySelector(':invalid')) {
+          form.requestSubmit()
+          return
+        }
         pending = new AbortController()
         const { signal } = pending
         try {
@@ -349,14 +743,19 @@
         } finally {
           if (!signal.aborted) form.removeAttribute('aria-busy')
         }
-      }, 320)
-    })
+      }, delay)
+    }
     window.addEventListener('pageshow', e => {
       if (e.persisted) {
+        forgetDraft()
         loading(false)
         stopPreview()
         if (dialog.open) dialog.close()
-        else form.replaceChildren(...original.cloneNode(true).childNodes)
+        else if (!form.querySelector('.ocn-facet-toggle')) {
+          form.replaceChildren(...original.cloneNode(true).childNodes)
+          syncAuto()
+          fold(!!history.state?.ocnFolded)
+        }
         refreshLists()
       }
     }, options)

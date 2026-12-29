@@ -40,6 +40,7 @@
         </label>
         {% endfor %}
         <label class="col-md-6">{{ pick_body }}<textarea class="form-control" name="body" maxlength="4000" rows="3">{{ item.body|default('')|e }}</textarea></label>
+        <label class="col-12"><input type="checkbox" class="form-check-input" name="noindex"{% if item.noindex %} checked{% endif %} value="1"> {{ pick_noindex }}</label>
         <label class="col-12"><input type="checkbox" class="form-check-input" name="popular"{% if item.popular %} checked{% endif %} value="1"> {{ pick_popular }}</label>
         <div class="col-12 d-flex gap-2 flex-wrap align-items-center ocf-page-actions">
           {% if not editing or fragment %}<button type="button" class="btn btn-light ms-auto" data-cancel>{{ button_cancel }}</button>{% endif %}
@@ -101,7 +102,7 @@
         <div><a data-open-editor aria-haspopup="dialog" href="{{ p.edit }}" class="fw-bold">{{ p.h1|e }}</a><div class="text-muted">/picks/{{ p.slug|e }}</div></div>
         <div>{{ p.category_name|e }}<div class="text-muted">{{ p.locale|e }}</div></div>
         <div><span class="badge {{ p.live ? 'bg-success' : 'bg-secondary' }}">{{ p.live ? pick_live : pick_draft }}</span>
-        {% if p.popular %}<small class="d-block">{{ pick_popular }}</small>{% endif %}</div>
+        {% if p.noindex %}<span class="badge bg-secondary">noindex</span> {% endif %}{% if p.popular %}<small class="d-block">{{ pick_popular }}</small>{% endif %}</div>
         <div class="d-flex gap-2 flex-wrap justify-content-end">
           {% if p.url %}<a class="btn btn-outline-secondary" target="_blank" rel="noopener noreferrer" href="{{ p.url|e }}" title="{{ pick_open|e }}" aria-label="{{ pick_open|e }}"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>{% endif %}
           <a data-open-editor aria-haspopup="dialog" href="{{ p.edit }}" class="btn btn-outline-primary" data-edit><i class="fa-solid fa-pencil me-1"></i>{{ pick_edit }}</a>
@@ -118,6 +119,36 @@
       </nav>
       {% endif %}
     </section>
+    <details class="card mb-3 p-3" id="ocf-stats" data-on="{{ stats_enable|e }}" data-off="{{ stats_disable|e }}">
+      <summary><i class="fa-solid fa-chart-column me-1"></i> {{ stats_title }}</summary>
+      <p class="form-text mt-2">{{ stats_help }}</p>
+      <div><button type="button" class="btn btn-outline-primary" data-toggle-stats hidden></button> <span role="status"></span></div>
+      <div data-report hidden data-price="{{ entry_price|e }}" data-from="{{ stats_from|e }}" data-to="{{ stats_to|e }}" data-label="{{ stats_label|e }}" data-count="{{ stats_count|e }}" data-metric="{{ stats_metric|e }}">
+        <div class="row g-2 align-items-end mt-1">
+          <label class="col-md-5">{{ pick_category }}
+            <select class="form-select" data-stats-category>
+              <option value="0">{{ pick_all }}</option>
+              <option value="-1">{{ stats_old }}</option>
+              <option value="-2">{{ stats_other }}</option>
+              {% for c in categories %}<option value="{{ c.category_id }}">{{ c.name|e }} (#{{ c.category_id }})</option>{% endfor %}
+            </select>
+          </label>
+          <label class="col-md-3">{{ stats_days }}
+            <select class="form-select" data-stats-days>{% for n in [1,7,14,30] %}<option{% if n == 30 %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+          </label>
+          <div class="col-md-4"><button type="button" class="btn btn-outline-primary" data-stats-csv>{{ stats_csv }}</button></div>
+        </div>
+        <div class="d-flex gap-3 flex-wrap mt-3">
+          <span>{{ stats_hits }} <b data-stat="hits">0</b></span>
+          <span>{{ stats_misses }} <b data-stat="misses">0</b></span>
+        </div>
+      </div>
+      <div class="row g-3 mt-1" data-stats-table hidden>
+        {% for key in ['popular','pairs','empty'] %}
+          <div class="col-lg-4"><h3 class="fs-6">{{ _context['stats_' ~ key] }}</h3><ol class="list-group" data-metric="{{ key }}"></ol></div>
+        {% endfor %}
+      </div>
+    </details>
     <details class="card mb-3 p-3" id="ocf-batch" data-url="{{ batch_action }}" data-wait="{{ batch_waiting|e }}" data-fail="{{ error_request|e }}" data-count="{{ batch_count|e }}" data-format="{{ batch_format|e }}" data-none="{{ batch_no_log|e }}" data-done="{{ batch_done|e }}">
       <summary><i class="fa-solid fa-list-check me-1"></i> {{ batch_tools }}</summary>
       <div class="d-flex flex-wrap gap-2 mt-2">
@@ -129,12 +160,13 @@
         <label class="col-12">{{ batch_tools }}
           <select class="form-select" name="kind">
             <option value="generate">{{ batch_generate }}</option>
+            <option value="rules">{{ batch_rules }}</option>
             <option value="import">{{ batch_import }}</option>
-            {% if batch_products %}<option value="assign">{{ batch_assign }}</option>{% endif %}
+            {% if batch_products %}<option value="assign">{{ batch_assign }}</option><option value="map">{{ batch_map }}</option>{% endif %}
             <option value="undo">{{ batch_history }}</option>
           </select>
         </label>
-        <fieldset data-kind="generate" class="col-12">
+        <fieldset data-kind="generate rules" class="col-12">
           <div class="row g-3">
             <label class="col-md-5">{{ pick_category }}
               <select name="category" class="form-select" required><option value=""></option>
@@ -147,9 +179,22 @@
               </select>
             </label>
             <label class="col-md-3">{{ batch_cap }}<input class="form-control" name="limit" type="number" min="1" max="50" value="10" required></label>
+            <div class="col-12" data-rules hidden>
+              <div class="row g-2 align-items-end">
+                <label class="col-md-6">{{ text_group }}<select class="form-select" data-axis>
+                  {% for key in ['brand','stock','category','warehouse','tag','rating','fresh','reviews'] %}<option value="{{ key }}">{{ _context['entry_' ~ key] }}</option>{% endfor %}
+                  <option value="deal">{{ entry_offers }}</option>
+                  {% for k,v in rule_groups %}<option value="{{ k }}">{{ v|e }} ({{ k }})</option>{% endfor %}
+                </select></label>
+                <div class="col-md-3"><button type="button" class="btn btn-outline-primary" data-add-axis>{{ batch_add_axis }}</button></div>
+                <label class="col-md-3">{{ batch_min }}<input class="form-control" type="number" name="minimum" min="1" value="1" required></label>
+              </div>
+              <label class="mt-2">{{ pick_index }}<select class="form-select" name="noindex"><option value="0">{{ pick_allow }}</option><option value="1">{{ pick_noindex }}</option></select></label>
+              <p class="form-text">{{ batch_rule_help }}</p>
+            </div>
             <label class="col-12">{{ batch_axes }}
               <textarea class="form-control" name="axes" rows="2" placeholder="ocf_brand=1:A,2:B&#10;ocf_o3=4:X,5:Y" required></textarea>
-              <span class="form-text">{{ batch_help }}</span>
+              <span class="form-text" data-manual-help>{{ batch_help }}</span>
             </label>
             {% for k in ['slug','h1','title','meta','body'] %}
             <label class="{{ k == 'body' ? 'col-12' : 'col-md-6' }}">{{ _context['pick_' ~ k] }}
@@ -158,6 +203,26 @@
             {% endfor %}
           </div>
         </fieldset>
+        {% if batch_products %}
+        <fieldset data-kind="map" class="col-12" hidden disabled>
+          <div class="row g-3">
+            <label class="col-md-6">{{ pick_category }}
+              <select name="map_category" class="form-select" required><option value="">—</option>
+                {% for c in categories %}<option value="{{ c.category_id }}">{{ c.name|e }} (#{{ c.category_id }})</option>{% endfor %}
+              </select>
+            </label>
+            <label class="col-md-6">{{ pick_language }}
+              <select name="map_language" class="form-select" required>
+                {% for l in page_languages %}{% if l.status %}<option value="{{ l.language_id }}">{{ l.name|e }}</option>{% endif %}{% endfor %}
+              </select>
+            </label>
+            <label class="col-md-6">{{ batch_attribute }}<select name="map_attribute" class="form-select" required></select></label>
+            <label class="col-md-6">{{ batch_group }}<select name="map_group" class="form-select" required></select></label>
+            <div class="col-12 form-text">{{ batch_map_help }} {{ batch_shared }}</div>
+          </div>
+          <div class="mt-3" data-matches data-skip="{{ batch_ignore|e }}" data-empty="{{ batch_map_invalid|e }}"></div>
+        </fieldset>
+        {% endif %}
         <fieldset data-kind="import assign" class="col-12" hidden disabled>
           <label class="w-100">{{ batch_csv }}<input class="form-control" type="file" accept=".csv,text/csv" required></label>
           <code data-header></code>

@@ -10,7 +10,7 @@ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $sql = new mysqli(DB_HOSTNAME, DB_USERNAME, DB_PASSWORD, DB_DATABASE, DB_PORT);
 $sql->set_charset('utf8mb4');
 $sql->query("SET SESSION sql_mode=''");
-$sql->query("SET SESSION cte_max_recursion_depth=51000");
+$sql->query("SET SESSION cte_max_recursion_depth=101000");
 $sql->query("SET SESSION information_schema_stats_expiry=0");
 $tables = ['product','product_option','product_option_value','product_filter','product_attribute'];
 $db = new class($sql, $tables) {
@@ -30,9 +30,15 @@ $config->set('config_language_id', 1);
 $registry->set('config', $config);
 $registry->set('db', $db);
 $model = new Filters($registry);
+// --compare uses the same 1.20 baseline as compare.php --groups.
+if (in_array('--compare', $argv, true)) {
+	require '/tmp/baseline.php';
+	$old = new Opencart\Catalog\Model\Extension\OcnFilters\Module\Baseline($registry);
+}
 $flags = array_fill_keys(['price','stock','brand','options','attributes','native','offers','variants'], true);
 $selection = ['brand'=>['8101'], 'stock'=>1, 'o804'=>['8201']];
-foreach ([1500, 10000, 50000] as $size) {
+$variants = isset($old) && in_array('--variants', $argv, true);
+foreach ($variants ? [12000, 12001] : [1500, 10000, 50000, 100000] as $size) {
 	foreach ($tables as $name) $sql->query("CREATE TABLE bench_$name LIKE oc_$name");
 	try {
 		$sql->query("CREATE TEMPORARY TABLE seq (i INT PRIMARY KEY)");
@@ -42,11 +48,36 @@ foreach ([1500, 10000, 50000] as $size) {
 		$sql->query("INSERT INTO bench_product_option_value(product_option_id,product_id,option_id,option_value_id,quantity,subtract) SELECT i,i,804,8201+MOD(i,4),10,0 FROM seq");
 		foreach ([811,821] as $id) $sql->query("INSERT INTO bench_product_filter(product_id,filter_id) SELECT i,$id+MOD(i,2) FROM seq");
 		$sql->query("INSERT INTO bench_product_attribute(product_id,attribute_id,language_id,text) SELECT i,805,1,IF(MOD(i,7)=0,'Silk','Cotton') FROM seq");
+		// Inactive children suppress their parent. Exercise the sparse map and the 5001-master fallback.
+		$parents = !$variants ? 0 : ($size === 12000 ? 12 : 5001);
+		if ($parents) $sql->query("INSERT INTO bench_product(product_id,master_id,status,variant,`override`) SELECT 200000+i,i,0,'','' FROM seq WHERE i<=$parents");
 		$prices = $deals = $expected = [];
 		for ($i=1; $i<=$size; $i++) {
+			// Omit real, matching rows from the source while keeping them in MySQL.
+			if (isset($old) && in_array('--gaps', $argv, true) && $i % 492 === 0) continue;
 			$prices[$i] = $i;
 			if ($i%6 === 0) $deals[$i] = true;
-			if ($i%12 === 0 && $i%5) $expected[] = $i;
+			if ($i > $parents && $i%12 === 0 && $i%5) $expected[] = $i;
+		}
+		if (isset($old)) {
+			$models = ['1.20'=>$old, '1.21'=>$model];
+			$samples = [];
+			for ($j = 0; $j <= ($variants ? 1 : 5); $j++) {
+				$models = array_reverse($models, true);
+				$before = null;
+				foreach ($models as $version => $candidate) {
+					$start = hrtime(true);
+					$result = $candidate->facets($prices, $selection, $flags, $deals);
+					if ($j) $samples[$version][] = (hrtime(true) - $start) / 1e6;
+					if ($result['ids'] !== $expected || ($before !== null && $before !== $result)) throw new RuntimeException("Mismatch $size $version");
+					$before = $result;
+				}
+			}
+			foreach ($samples as $version => $values) {
+				sort($values);
+				printf("%d %s median %.1f ms %d IDs\n", $size, $version, $values[$variants ? 0 : 2], count($expected));
+			}
+			continue;
 		}
 		$reference = null;
 		foreach (['batch','index'] as $mode) {

@@ -40,18 +40,29 @@ class Filters extends \Opencart\System\Engine\Model {
 			}
 		}
 
-		foreach (array_chunk($products, 2000, true) as $batch) {
+		$variants = !empty($enabled['variants']) && (!empty($enabled['options']) || !empty($enabled['stock']));
+		$masters = null;
+		// OpenCart has no default master_id index. Keep this lookup local to one
+		// calculation and fall back to the full check for dense variant catalogs.
+		if ($variants && count($products) > 10000) {
+			$rows = $this->db->query("SELECT DISTINCT master_id FROM " . DB_PREFIX . "product WHERE master_id > 0 LIMIT 5001")->rows;
+			if (count($rows) <= 5000) $masters = array_fill_keys(array_column($rows, 'master_id'), true);
+			unset($rows);
+		}
+		// Larger batches amortize repeated scans of the unindexed option tables.
+		$batchSize = count($products) >= 10000 ? 5000 : 2000;
+		foreach (array_chunk($products, $batchSize, true) as $batch) {
 			$members = $numbers = [];
 			$stock = [];
-			$in = implode(',', array_map('intval', array_keys($batch)));
+			$in = $this->idPredicate($batch);
 			$this->collect($in, $enabled, $groups, $members, $stock, $store, $numbers);
 			if ($extra) $this->extra($in, $enabled, $groups, $members, $numbers, $store, (int)$this->config->get('config_language_id'));
-			$sets = !empty($enabled['variants']) && (!empty($enabled['options']) || !empty($enabled['stock']))
+			$sets = $variants && ($masters === null || array_intersect_key($batch, $masters))
 				? $this->families($in, $enabled, $groups, $stock, $members, $store) : [];
 
 			foreach ($batch as $id => $price) {
 				if (isset($deals[$id])) {
-					$this->register($groups, 'deal', '', '1', '');
+					if (!isset($groups['deal'])) $this->register($groups, 'deal', '', '1', '');
 					$members[$id]['deal'][1] = true;
 				}
 				if (($min !== null && $price < $min) || ($max !== null && $price > $max)) {
@@ -123,6 +134,40 @@ class Filters extends \Opencart\System\Engine\Model {
 		];
 	}
 
+	private function idPredicate(array $batch): \Closure {
+		$ids = array_keys($batch);
+		// Build the predicate once. The same IDs filter several tables with different aliases.
+		if (count($ids) >= 64 && count(array_filter($ids, 'is_int')) === count($ids)) {
+			$first = min($ids);
+			$last = max($ids);
+			if ($last - $first === count($ids) - 1) {
+				return static fn(string $column) => "$column BETWEEN $first AND $last";
+			}
+
+			// A run starts exactly where the preceding ID is absent. Don't change listing order.
+			$starts = [];
+			foreach ($ids as $id) {
+				if (!array_key_exists($id - 1, $batch)) {
+					$starts[] = $id;
+					if (count($starts) > 8) break;
+				}
+			}
+			if (count($starts) <= 8) {
+				sort($starts, SORT_NUMERIC);
+				$parts = [];
+				foreach ($starts as $start) {
+					$end = $start;
+					while ($end < $last && array_key_exists($end + 1, $batch)) $end++;
+					$parts[] = $end === $start ? "{id} = $start" : "{id} BETWEEN $start AND $end";
+				}
+				$pattern = '(' . implode(' OR ', $parts) . ')';
+				return static fn(string $column) => str_replace('{id}', $column, $pattern);
+			}
+		}
+		$list = implode(',', array_map('intval', $ids));
+		return static fn(string $column) => "$column IN ($list)";
+	}
+
 	// Numeric ranges need two extrema per group and only the current batch of product values.
 	private function number(array &$groups, array &$numbers, int $id, string $key, string $title, float $value): void {
 		$groups[$key] ??= ['key'=>$key,'name'=>$title,'values'=>[]];
@@ -131,7 +176,7 @@ class Filters extends \Opencart\System\Engine\Model {
 		$numbers[$id][$key][] = $value;
 	}
 
-	private function extra(string $in, array $enabled, array &$groups, array &$members, array &$numbers, int $store, int $language): void {
+	private function extra(\Closure $in, array $enabled, array &$groups, array &$members, array &$numbers, int $store, int $language): void {
 		$prefix = DB_PREFIX;
 		$display = $enabled['display'] ?? [];
 		$add = function(int $id, string $key, string $value, string $name) use (&$groups, &$members) {
@@ -146,13 +191,13 @@ class Filters extends \Opencart\System\Engine\Model {
 			$sql = "SELECT pc.product_id,c.category_id,d.name FROM {$prefix}product_to_category pc $join
 				JOIN {$prefix}category_description d ON d.category_id=c.category_id AND d.language_id=$language
 				JOIN {$prefix}category_to_store s ON s.category_id=c.category_id AND s.store_id=$store
-				WHERE pc.product_id IN ($in) AND c.status=1";
+				WHERE {$in('pc.product_id')} AND c.status=1";
 			foreach ($this->db->query($sql)->rows as $row) {
 				$add($row['product_id'], 'category', $row['category_id'], $this->text($row['name']));
 			}
 		}
 		if (!empty($enabled['reviews'])) {
-			foreach ($this->db->query("SELECT DISTINCT product_id FROM {$prefix}review WHERE status=1 AND product_id IN ($in)")->rows as $row) {
+			foreach ($this->db->query("SELECT DISTINCT product_id FROM {$prefix}review WHERE status=1 AND {$in('product_id')}")->rows as $row) {
 				$add($row['product_id'], 'reviews', '1', '');
 			}
 		}
@@ -171,7 +216,7 @@ class Filters extends \Opencart\System\Engine\Model {
 			p.length,p.width,p.height,p.length_class_id, (p.date_added BETWEEN DATE_SUB(NOW(),INTERVAL $days DAY) AND NOW()) AS fresh
 			FROM {$prefix}product p JOIN {$prefix}product_description d ON d.product_id=p.product_id AND d.language_id=$language
 			LEFT JOIN {$prefix}stock_status ss ON ss.stock_status_id=p.stock_status_id AND ss.language_id=$language
-			WHERE p.product_id IN ($in)";
+			WHERE {$in('p.product_id')}";
 		foreach ($this->db->query($sql)->rows as $row) {
 			$id = (int)$row['product_id'];
 			if (!empty($enabled['warehouse']) && $row['name'] !== null) $add($id,'warehouse',$row['stock_status_id'],$this->text($row['name']));
@@ -197,13 +242,13 @@ class Filters extends \Opencart\System\Engine\Model {
 	}
 
 	// Each returned set is one purchasable combination. Only the original card is counted.
-	private function families(string $in, array $enabled, array &$groups, array &$stock, array &$members, int $store): array {
+	private function families(\Closure $in, array $enabled, array &$groups, array &$stock, array &$members, int $store): array {
 		$language = (int)$this->config->get('config_language_id');
 		$p = DB_PREFIX;
 		$rows = $this->db->query("SELECT v.product_id, v.master_id, (v.status=1 AND v.date_available<=NOW() AND s.store_id IS NOT NULL AND d.language_id IS NOT NULL) AS active
 			FROM {$p}product v LEFT JOIN {$p}product_to_store s ON s.product_id=v.product_id AND s.store_id=$store
 			LEFT JOIN {$p}product_description d ON d.product_id=v.product_id AND d.language_id=$language
-			WHERE v.master_id IN ($in)")->rows;
+			WHERE {$in('v.master_id')}")->rows;
 		$sets = $children = [];
 		foreach ($rows as $row) {
 			$master = (int)$row['master_id'];
@@ -218,7 +263,7 @@ class Filters extends \Opencart\System\Engine\Model {
 		}
 		foreach (array_chunk($children, 2000, true) as $batch) {
 			$values = $available = [];
-			$this->collect(implode(',',array_keys($batch)), ['options'=>!empty($enabled['options']),'stock'=>true], $groups, $values, $available, $store);
+			$this->collect($this->idPredicate($batch), ['options'=>!empty($enabled['options']),'stock'=>true], $groups, $values, $available, $store);
 			foreach ($batch as $child => $master) {
 				if (empty($available[$child])) continue;
 				$stock[$master] = true;
@@ -231,10 +276,15 @@ class Filters extends \Opencart\System\Engine\Model {
 	private function matchCard(array $sets, array $filters, array &$groups, bool $available, bool $stock_only, int &$stock_count): bool {
 		$hit = false;
 		$seen = [];
+		$multiple = count($sets) > 1;
 		foreach ($sets as $values) {
 			$miss = null;
 			foreach ($filters as $key => $wanted) {
-				if (!array_intersect_key($values[$key] ?? [], $wanted)) {
+				// A single choice only needs a hash lookup.
+				$matches = count($wanted) === 1
+					? isset($values[$key][array_key_first($wanted)])
+					: (bool)array_intersect_key($values[$key] ?? [], $wanted);
+				if (!$matches) {
 					if ($miss !== null) continue 2;
 					$miss = $key;
 				}
@@ -244,9 +294,9 @@ class Filters extends \Opencart\System\Engine\Model {
 			foreach ($values as $key => $matches) {
 				if ($miss !== null && $miss !== $key) continue;
 				foreach ($matches as $value => $_) {
-					if (isset($seen[$key][$value])) continue;
+					if ($multiple && isset($seen[$key][$value])) continue;
 					$groups[$key]['values'][$value]['count']++;
-					if (count($sets) > 1) $seen[$key][$value] = true;
+					if ($multiple) $seen[$key][$value] = true;
 				}
 			}
 		}
@@ -265,7 +315,7 @@ class Filters extends \Opencart\System\Engine\Model {
 		return trim(preg_replace('/\s+/u', ' ', $value) ?? '');
 	}
 
-	private function collect(string $in, array $enabled, array &$groups, array &$members, array &$stock, ?int $store, array &$numbers = []): void {
+	private function collect(\Closure $in, array $enabled, array &$groups, array &$members, array &$stock, ?int $store, array &$numbers = []): void {
 		$language = (int)$this->config->get('config_language_id');
 		$store ??= (int)$this->config->get('config_store_id');
 		$variants = $children = [];
@@ -275,7 +325,7 @@ class Filters extends \Opencart\System\Engine\Model {
 				FROM `" . DB_PREFIX . "product` p
 				LEFT JOIN `" . DB_PREFIX . "manufacturer_to_store` ms ON ms.manufacturer_id = p.manufacturer_id AND ms.store_id = " . $store . "
 				LEFT JOIN `" . DB_PREFIX . "manufacturer` m ON m.manufacturer_id = ms.manufacturer_id
-				WHERE p.product_id IN (" . $in . ")");
+				WHERE {$in('p.product_id')}");
 
 			foreach ($query->rows as $row) {
 				$id = (int)$row['product_id'];
@@ -295,7 +345,9 @@ class Filters extends \Opencart\System\Engine\Model {
 
 				if (!empty($enabled['brand']) && !empty($row['manufacturer_id'])) {
 					$value = (string)$row['manufacturer_id'];
-					$this->register($groups, 'brand', '', $value, $this->text($row['name']));
+					if (!isset($groups['brand']['values'][$value])) {
+						$this->register($groups, 'brand', '', $value, $this->text($row['name']));
+					}
 					$members[$id]['brand'][$value] = true;
 				}
 			}
@@ -313,7 +365,7 @@ class Filters extends \Opencart\System\Engine\Model {
 					AND pv.product_id = po.product_id AND (pv.subtract = 0 OR pv.quantity >= GREATEST(1, p.minimum))
 				LEFT JOIN `" . DB_PREFIX . "option_value_description` vd ON vd.option_value_id = pv.option_value_id
 					AND vd.option_id = po.option_id AND vd.language_id = " . $language . "
-				WHERE p.product_id IN (" . $in . ") ORDER BY o.sort_order, po.option_id");
+				WHERE {$in('p.product_id')} ORDER BY o.sort_order, po.option_id");
 
 			$required = [];
 
@@ -337,7 +389,9 @@ class Filters extends \Opencart\System\Engine\Model {
 				if (!empty($enabled['options'])) {
 					$key = 'o' . $row['option_id'];
 					$value = (string)$row['option_value_id'];
-					$this->register($groups, $key, $this->text($row['title']), $value, $this->text($row['name']));
+					if (!isset($groups[$key]['values'][$value])) {
+						$this->register($groups, $key, $this->text($row['title']), $value, $this->text($row['name']));
+					}
 					$members[$id][$key][$value] = true;
 				}
 			}
@@ -362,11 +416,13 @@ class Filters extends \Opencart\System\Engine\Model {
 				JOIN " . DB_PREFIX . "filter fl ON fl.filter_id = pf.filter_id
 				JOIN " . DB_PREFIX . "filter_description fd ON fd.filter_id = pf.filter_id AND fd.language_id = " . $language . "
 				JOIN " . DB_PREFIX . "filter_group_description gd ON gd.filter_group_id = fl.filter_group_id AND gd.language_id = fd.language_id
-				WHERE pf.product_id IN (" . $in . ") ORDER BY gd.filter_group_id";
+				WHERE {$in('pf.product_id')} ORDER BY gd.filter_group_id";
 			foreach ($this->db->query($sql)->rows as $row) {
 				$key = 'f' . $row['filter_group_id'];
 				$value = (string)$row['filter_id'];
-				$this->register($groups, $key, $this->text($row['title']), $value, $this->text($row['name']));
+				if (!isset($groups[$key]['values'][$value])) {
+					$this->register($groups, $key, $this->text($row['title']), $value, $this->text($row['name']));
+				}
 				$members[$row['product_id']][$key][$value] = true;
 			}
 		}
@@ -375,7 +431,7 @@ class Filters extends \Opencart\System\Engine\Model {
 			$query = $this->db->query("SELECT pa.product_id, pa.attribute_id, ad.name, pa.text
 				FROM `" . DB_PREFIX . "product_attribute` pa
 				JOIN `" . DB_PREFIX . "attribute_description` ad ON ad.attribute_id = pa.attribute_id AND ad.language_id = pa.language_id
-				WHERE pa.language_id = " . $language . " AND pa.product_id IN (" . $in . ") ORDER BY pa.attribute_id");
+				WHERE pa.language_id = " . $language . " AND {$in('pa.product_id')} ORDER BY pa.attribute_id");
 
 			foreach ($query->rows as $row) {
 				$key = 'a' . $row['attribute_id'];
@@ -384,11 +440,13 @@ class Filters extends \Opencart\System\Engine\Model {
 				$parts = $parsed[$key][$raw] ??= Rules::parse($raw, $rule)[0];
 				foreach ($parts as [$name, $number]) {
 					if ($number !== null && Rules::range($key, $rule)) {
-						$this->number($groups,$numbers,$row['product_id'],$key,$this->text($row['name']),$number);
+						$this->number($groups,$numbers,$row['product_id'],$key,$groups[$key]['name'] ?? $this->text($row['name']),$number);
 						continue;
 					}
 					$value = $hashes[$name] ??= substr(hash('sha256', mb_strtolower($name, 'UTF-8')), 0, 16);
-					$this->register($groups, $key, $this->text($row['name']), $value, $name);
+					if (!isset($groups[$key]['values'][$value])) {
+						$this->register($groups, $key, $this->text($row['name']), $value, $name);
+					}
 					if ($number !== null) $groups[$key]['values'][$value]['number'] = $number;
 					$members[(int)$row['product_id']][$key][$value] = true;
 				}

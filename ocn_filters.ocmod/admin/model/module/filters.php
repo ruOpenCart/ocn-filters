@@ -16,6 +16,29 @@ class Filters extends \Opencart\System\Engine\Model {
 		return $profiles;
 	}
 
+	public function validDependencies(array $profiles): bool {
+		$rules = $categories = $paths = [];
+		foreach ($profiles as $scope=>$fields) {
+			foreach ($fields as $key=>$value) {
+				if (!str_ends_with($key,'.requires')) continue;
+				$rules[$scope][explode('.',$key)[0]] = $value;
+				if ($scope[0] === 'c') $categories[$scope] = (int)substr($scope,1);
+			}
+		}
+		if ($categories) {
+			$ids = implode(',', $categories);
+			foreach ($this->db->query("SELECT category_id,path_id FROM " . DB_PREFIX . "category_path WHERE category_id IN ($ids) ORDER BY level")->rows as $row) {
+				$paths['c'.$row['category_id']][] = 'c'.$row['path_id'];
+			}
+		}
+		foreach ($rules as $scope=>$fields) {
+			$parents = [];
+			foreach ($paths[$scope] ?? [$scope] as $id) $parents = ($rules[$id] ?? []) + $parents;
+			if (Rules::dependencyOrder(array_keys($parents),$parents) === null) return false;
+		}
+		return true;
+	}
+
 	public function scopes(int $store): array {
 		$ids = $this->db->query("SELECT category_id FROM `" . DB_PREFIX . "category_to_store` WHERE store_id = " . $store)->rows;
 		$scopes = ['search', 'manufacturer', 'special'];
@@ -42,7 +65,11 @@ class Filters extends \Opencart\System\Engine\Model {
 		$enabled['parent'] = $category;
 		$enabled['variants'] = true;
 		$facets = $model->facets($prices, [], $enabled, $deals, $store);
-		return ['total' => count($prices), 'groups' => array_column($facets['groups'], 'key')];
+		$examples = [];
+		foreach ($facets['groups'] as $group) {
+			$examples[$group['key']] = array_slice(array_column($group['values'],'name'),0,3);
+		}
+		return ['total' => count($prices), 'groups' => array_column($facets['groups'], 'key'), 'examples'=>$examples];
 	}
 
 	public function review(int $store, array $changes, array $profiles): array {
@@ -80,6 +107,42 @@ class Filters extends \Opencart\System\Engine\Model {
 			}
 		}
 		return $examples;
+	}
+
+	public function choices(int $store, string $key, array $rule): array {
+		$p = DB_PREFIX;
+		$lang = (int)$this->config->get('config_language_id');
+		$id = (int)substr($key, 1);
+		$sql = match (true) {
+			$key === 'brand' => "SELECT m.manufacturer_id AS id,m.name FROM {$p}manufacturer m JOIN {$p}manufacturer_to_store s ON m.manufacturer_id=s.manufacturer_id WHERE s.store_id=$store",
+			$key === 'category' => "SELECT d.category_id AS id,d.name FROM {$p}category_description d JOIN {$p}category_to_store s ON d.category_id=s.category_id WHERE d.language_id=$lang AND s.store_id=$store",
+			$key === 'warehouse' => "SELECT stock_status_id AS id,name FROM {$p}stock_status WHERE language_id=$lang",
+			$key === 'tag' => "SELECT DISTINCT 0 AS id,d.tag AS name FROM {$p}product_description d JOIN {$p}product_to_store s ON d.product_id=s.product_id WHERE d.language_id=$lang AND s.store_id=$store AND d.tag<>''",
+			(bool)preg_match('/^o[1-9][0-9]{0,9}$/D', $key) => "SELECT option_value_id AS id,name FROM {$p}option_value_description WHERE option_id=$id AND language_id=$lang",
+			(bool)preg_match('/^f[1-9][0-9]{0,9}$/D', $key) => "SELECT d.filter_id AS id,d.name FROM {$p}filter_description d JOIN {$p}filter f ON f.filter_id=d.filter_id WHERE f.filter_group_id=$id AND d.language_id=$lang",
+			(bool)preg_match('/^a[1-9][0-9]{0,9}$/D', $key) => "SELECT DISTINCT 0 AS id,a.text AS name FROM {$p}product_attribute a JOIN {$p}product_to_store s ON a.product_id=s.product_id WHERE a.attribute_id=$id AND a.language_id=$lang AND s.store_id=$store",
+			default => ''
+		};
+		$rows = $sql ? $this->db->query($sql . ' ORDER BY name,id LIMIT 501')->rows : [];
+		$list = [];
+		if ($key === 'rating') foreach (range(1,5) as $i) $list[$i] = "$i ★";
+		if (in_array($key, ['fresh','reviews','deal'], true)) $list[1] = $this->language->get('entry_' . ($key === 'deal' ? 'offers' : $key));
+		foreach ($rows as $row) {
+			if ($row['id']) {
+				$list[$row['id']] = Rules::text($row['name']);
+				continue;
+			}
+			$parts = $key === 'tag' ? array_map([Rules::class,'text'], explode(',', $row['name'])) :
+				array_column(Rules::parse($row['name'], $rule)[0], 0);
+			foreach ($parts as $name) {
+				if ($name !== '') $list[substr(hash('sha256', mb_strtolower($name, 'UTF-8')), 0, 16)] = $name;
+				if (count($list) > 500) break 2;
+			}
+		}
+		natcasesort($list);
+		$values = [];
+		foreach (array_slice($list, 0, 500, true) as $value => $name) $values[] = ['id'=>(string)$value,'name'=>$name];
+		return ['values'=>$values,'limited'=>count($list)>500 || count($rows)>500];
 	}
 
 	public function groups(): array {
