@@ -264,6 +264,42 @@
       return !dialog.open && button?.getAttribute('aria-pressed') === 'true' && button.getClientRects().length > 0
     }
     const usesDependencies = !!form.querySelector('[data-requires]')
+    // Only reconsider choices inherited from a previous parent selection.
+    // An explicit child edit or an untouched deep link must keep its meaning.
+    const recheck = new Set()
+    function trackChildren(el) {
+      if (!usesDependencies) return
+      recheck.delete(el)
+      const affected = new Set([el.closest('[data-group]')?.dataset.group])
+      for (const group of form.querySelectorAll('[data-requires]')) {
+        if (!affected.has(group.dataset.requires)) continue
+        affected.add(group.dataset.group)
+        for (const input of group.querySelectorAll('input:checked')) {
+          if (input.value) recheck.add(input)
+        }
+      }
+      for (const input of recheck) if (!input.checked) recheck.delete(input)
+    }
+    function pruneChildren(counts) {
+      // Counts exclude the facet itself. Recalculate after clearing a deeper
+      // group so its stale selection cannot invalidate a compatible ancestor.
+      for (const group of [...form.querySelectorAll('[data-requires]')].reverse()) {
+        let removed = false
+        for (const input of group.querySelectorAll('input:checked')) {
+          if (!recheck.has(input) || counts[input.name + ':' + input.value]) continue
+          input.checked = false
+          recheck.delete(input)
+          removed = true
+        }
+        if (!removed) continue
+        const any = group.querySelector('input[type=radio][value=""]')
+        if (any) any.checked = true
+        summary(group)
+        return true
+      }
+      recheck.clear()
+      return false
+    }
     const availableSteps = grid => [...grid.children].filter(group=>!group.hasAttribute('data-waiting'))
     function syncDependencies() {
       if (!usesDependencies) return
@@ -399,7 +435,7 @@
       // A partially typed number cannot be read back through input.value.
       const inputs = [...form.querySelectorAll(fields)]
       draft = inputs.some(input => input.validity.badInput) ? null :
-        inputs.map(input => ({checked: input.checked, value: input.value}))
+        inputs.map(input => ({checked: input.checked, value: input.value, recheck: recheck.has(input)}))
       restoreApplied()
       const redo = form.querySelector('.ocf-redo')
       redo.hidden = !draft
@@ -411,6 +447,7 @@
       form.querySelectorAll(fields).forEach((input, i) => {
         if (input.type === 'checkbox' || input.type === 'radio') input.checked = draft[i].checked
         else input.value = draft[i].value
+        if (draft[i].recheck) recheck.add(input)
       })
       forgetDraft()
       for (const group of form.querySelectorAll('[data-group]')) summary(group)
@@ -419,6 +456,7 @@
       form.querySelector('.ocf-undo').focus({preventScroll:true})
     }
     function restoreApplied() {
+      recheck.clear()
       stopPreview()
       // Keep the live controls, wizard step and theme-specific search widgets.
       form.querySelectorAll(fields).forEach((input, i) => {
@@ -570,6 +608,7 @@
       if (notice.isConnected) loading(true)
     })
     dialog.addEventListener('close', () => {
+      recheck.clear()
       forgetDraft()
       stopPreview()
       form.replaceChildren(...original.cloneNode(true).childNodes)
@@ -650,6 +689,7 @@
     const visit = enhance(root, options, stopPreview, loading)
     form.addEventListener('submit', e => {
       e.preventDefault()
+      if (recheck.size) return preview(null, true)
       stopPreview()
       const url = destination()
       if (root.dataset.categoryUrl) {
@@ -700,10 +740,11 @@
       }
       forgetDraft()
       if (!changed()) return restoreApplied()
+      trackChildren(el)
       summary(el.closest('[data-group]'))
       preview(el)
     })
-    function preview(el) {
+    function preview(el, submit = false) {
       syncDependencies()
       form.querySelector('.ocf-undo').hidden = false
       stopPreview()
@@ -711,9 +752,10 @@
       for (const el of form.querySelectorAll('[data-total]')) el.textContent = '…'
       form.setAttribute('aria-busy', 'true')
       const auto = el && automatic()
-      const delay = auto ? (el.type === 'number' ? 850 : 420) : 320
+      const delay = submit ? 0 : auto ? (el.type === 'number' ? 850 : 420) : 320
       timer = setTimeout(async () => {
-        if (auto && automatic() && !form.querySelector(':invalid')) {
+        const apply = submit || (auto && automatic() && !form.querySelector(':invalid'))
+        if (apply && !recheck.size) {
           form.requestSubmit()
           return
         }
@@ -729,6 +771,11 @@
           const { total, counts, bins } = await response.json()
           if (signal.aborted) return
           if (!Number.isInteger(total) || !counts) throw Error()
+          if (recheck.size && pruneChildren(counts)) {
+            syncDependencies()
+            if (!apply || recheck.size) return preview(null, apply)
+          }
+          if (apply) return form.requestSubmit()
           drawPrices(bins || [])
           for (const el of form.querySelectorAll('[data-total]')) el.textContent = total
           for (const input of form.querySelectorAll('input[type=checkbox], input[type=radio][value]:not([value=""])')) {
@@ -747,6 +794,7 @@
     }
     window.addEventListener('pageshow', e => {
       if (e.persisted) {
+        recheck.clear()
         forgetDraft()
         loading(false)
         stopPreview()

@@ -203,8 +203,8 @@ class Filters extends \Opencart\System\Engine\Controller {
 		if (!$state['enabled']['price'] && !$state['enabled']['stock'] && !$data['facets']['groups']) {
 			return '';
 		}
-		$this->document->addStyle('extension/ocn_filters/catalog/view/stylesheet/filters.css?v=1.21.0');
-		$this->document->addScript('extension/ocn_filters/catalog/view/javascript/filters.js?v=1.21.0', 'footer');
+		$this->document->addStyle('extension/ocn_filters/catalog/view/stylesheet/filters.css?v=1.21.1');
+		$this->document->addScript('extension/ocn_filters/catalog/view/javascript/filters.js?v=1.21.1', 'footer');
 		$html = $this->load->view($route, $data);
 		$this->timing($started);
 		return $html;

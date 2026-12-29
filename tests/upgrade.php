@@ -34,24 +34,24 @@ if (($argv[1] ?? '') === 'restore') {
 	echo 'restored ', $row()['current'], PHP_EOL;
 	exit;
 }
-if ($row()['current'] !== '1.20.0') throw new \LogicException('Expected 1.20.0');
+if ($row()['current'] !== '1.21.0') throw new \LogicException('Expected 1.21.0');
 $base = 'https://github.com/ruOpenCart/ocn-filters/releases';
-$asset = $base . '/download/v1.21.0/ocn_filters.ocmod.zip';
+$asset = $base . '/download/v1.21.1/ocn_filters.ocmod.zip';
 $responses[$asset] = file_get_contents('/tmp/ocn_filters.ocmod.zip');
 $sha = hash('sha256', $responses[$asset]);
 $responses['https://api.github.com/repos/ruOpenCart/ocn-filters/releases/latest'] = json_encode([
-	'draft'=>false,'prerelease'=>false,'tag_name'=>'v1.21.0','assets'=>[[
+	'draft'=>false,'prerelease'=>false,'tag_name'=>'v1.21.1','assets'=>[[
 		'name'=>'ocn_filters.ocmod.zip','state'=>'uploaded','browser_download_url'=>$asset,
 		'digest'=>'sha256:' . $sha,'size'=>strlen($responses[$asset])]]]);
 $catalog = ['format'=>1,'generated_at'=>gmdate('Y-m-d\TH:i:s\Z'),
 	'packages'=>array_fill_keys((new Github())->sources(), ['error'=>'missing'])];
-$catalog['packages'][$code] = ['version'=>'1.21.0','url'=>$base . '/tag/v1.21.0','asset'=>$asset,'sha256'=>$sha];
+$catalog['packages'][$code] = ['version'=>'1.21.1','url'=>$base . '/tag/v1.21.1','asset'=>$asset,'sha256'=>$sha];
 $responses['https://opencart.name/updates/v1.json'] = json_encode($catalog);
 $svc->refresh($code);
 $svc->preview($code, $row()['revision']);
 $svc->update($code, $row()['revision']);
-Tree::verify($code, new Package('/tmp/ocn_filters.ocmod.zip', $code, '1.21.0'));
-if ($row()['current'] !== '1.21.0' || !$row()['can_restore'] || hash_file('sha256', Tree::archive($code)) !== $sha) {
+Tree::verify($code, new Package('/tmp/ocn_filters.ocmod.zip', $code, '1.21.1'));
+if ($row()['current'] !== '1.21.1' || !$row()['can_restore'] || hash_file('sha256', Tree::archive($code)) !== $sha) {
 	throw new \LogicException('Registry, recovery point or archive mismatch');
 }
-echo "PASS 1.20.0 -> 1.21.0 $sha\n";
+echo "PASS 1.21.0 -> 1.21.1 $sha\n";

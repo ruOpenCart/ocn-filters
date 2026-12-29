@@ -34,6 +34,10 @@ case('OR-AND', dict(brand='8101,8102', f801='811,812', f802=821, o804='8202,8203
 case('attribute', dict(a805=hashlib.sha256(b'silk').hexdigest()[:16], f801=812), lambda i: i % 7 == 0 and i % 2)
 case('price-deal', dict(min='60,0', max=30, deal=1), lambda i: i % 6 == 0 and 60 <= i <= 120)
 case('empty', dict(f801=811, o804=8202), lambda i: False)
+# Full ordered listings for the initial and both resulting URLs in rapid.cjs.
+case('parent-initial', dict(o804=8201, f801=811), lambda i: i % 4 == 0)
+case('parent-pruned', dict(o804=8202), lambda i: i % 4 == 1)
+case('parent-kept', dict(o804=8203, f801=811), lambda i: i % 4 == 2)
 case('hidden', dict(f801=812), lambda i: i <= 40, path='8001_8003')
 case('search', stock, lambda i: i % 11 == 0 and i % 3 == 0 and i % 5, 'search', search='ocftag')
 case('manufacturer', dict(f801=812), lambda i: i % 3 == 1 and i % 2, 'manufacturer.info', manufacturer_id=8102)
