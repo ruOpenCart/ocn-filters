@@ -1,61 +1,8 @@
-{% if not fragment %}
-{{ header }}{{ column_left }}
-<div id="content">
-  {{ ocn_notice }}
-  <div class="page-header">
-    <div class="container-fluid d-flex flex-wrap gap-3 align-items-center">
-      <h1 class="me-auto">{{ pick_pages }}</h1>
-      <a href="{{ editing ? list : back }}" class="btn btn-light"><i class="fa-solid fa-arrow-left me-1"></i> {{ editing ? pick_list : heading_title }}</a>
-      {% if not editing %}<a class="btn btn-primary" data-new aria-haspopup="dialog" href="{{ new }}"><i class="fa-solid fa-plus me-1"></i> {{ pick_new }}</a>{% endif %}
-    </div>
-  </div>
-  <div class="container-fluid" id="ocn-filters-editor">
-  {% if not editing %}
-    <dialog id="ocf-create" aria-labelledby="ocf-dialog-title" data-discard="{{ pick_discard|e }}">
-      <div hidden data-loading class="p-4"><button type="button" class="btn-close float-end" data-cancel aria-label="{{ button_cancel|e }}"></button><span role="status">{{ text_loading }}</span></div>
-  {% endif %}
-{% endif %}
-    <section class="card p-3" id="ocf-pages">
-      <div class="d-flex align-items-center gap-2 mb-2">
-        <h2 class="mb-0 me-auto" id="ocf-dialog-title">{{ page_id ? item.h1|e : pick_new }} {% if page_id %}<span class="badge {{ item.live ? 'bg-success' : 'bg-secondary' }}">{{ item.live ? pick_live : pick_draft }}</span>{% endif %}</h2>
-        {% if not editing or fragment %}<button type="button" class="btn-close" data-cancel aria-label="{{ button_cancel|e }}"></button>{% endif %}
-      </div>
-      <p class="form-text">{{ pick_intro }}</p>
-      <form action="{{ page_action }}" method="post" data-failure="{{ error_request|e }}" data-list="{{ list }}" class="row g-3">
-        <input type="hidden" name="revision" value="{{ page_revision }}">
-        <input type="hidden" name="id" value="{{ page_id|e }}">
-        <label class="col-md-6">{{ pick_category }}
-          <select name="category" class="form-select" required><option value=""></option>
-            {% for c in categories %}<option value="{{ c.category_id }}"{% if item.category == c.category_id or (not editing and filters.category == c.category_id) %} selected{% endif %}>{{ c.name|e }} (#{{ c.category_id }})</option>{% endfor %}
-          </select>
-        </label>
-        <label class="col-md-6">{{ pick_language }}
-          <select name="language" {% if page_id %}disabled{% endif %} class="form-select" required>
-            {% for l in page_languages %}{% if l.status %}<option value="{{ l.language_id }}"{% if item.language == l.language_id or (not editing and filters.locale == l.language_id) %} selected{% endif %}>{{ l.name|e }}</option>{% endif %}{% endfor %}
-          </select>
-        </label>
-        {% for k,max in {source:4096,slug:80,h1:180,title:180,meta:320,image:250} %}
-        <label class="{{ k == 'source' ? 'col-12' : 'col-md-6' }}">{{ _context['pick_' ~ k] }}
-          <input class="form-control" name="{{ k }}" value="{{ item[k]|default('')|e }}" maxlength="{{ max }}" {% if k != 'image' %}required{% endif %} {% if k == 'slug' %}pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="red-shirts"{% endif %}>
-        </label>
-        {% endfor %}
-        <label class="col-md-6">{{ pick_body }}<textarea class="form-control" name="body" maxlength="4000" rows="3">{{ item.body|default('')|e }}</textarea></label>
-        <label class="col-12"><input type="checkbox" class="form-check-input" name="noindex"{% if item.noindex %} checked{% endif %} value="1"> {{ pick_noindex }}</label>
-        <label class="col-12"><input type="checkbox" class="form-check-input" name="popular"{% if item.popular %} checked{% endif %} value="1"> {{ pick_popular }}</label>
-        <div class="col-12 d-flex gap-2 flex-wrap align-items-center ocf-page-actions">
-          {% if not editing or fragment %}<button type="button" class="btn btn-light ms-auto" data-cancel>{{ button_cancel }}</button>{% endif %}
-          <a class="btn btn-outline-primary" data-open-page {% if item.url %}href="{{ item.url|e }}"{% else %}hidden{% endif %} target="_blank" rel="noopener noreferrer">{{ pick_open }}</a>
-          <button class="btn btn-primary" value="save">{{ pick_save }}</button>
-          <button class="btn btn-success" value="publish" {% if not page_id or item.live %}hidden{% endif %}>{{ pick_publish }}</button>
-          <button class="btn btn-outline-warning" value="withdraw" {% if not item.live %}hidden{% endif %}>{{ pick_withdraw }}</button>
-          <span role="alert" class="text-danger w-100"></span>
-        </div>
-      </form>
-    </section>
-{% if not fragment %}
-  {% if not editing %}</dialog>{% endif %}
-    <script src="../extension/ocn_filters/admin/view/javascript/landing.js?v={{ page_script }}" defer></script>
-  {% if not editing %}
+{{ collection_toolbar }}
+<script src="../extension/ocn_filters/admin/view/javascript/landing.js?v={{ page_script }}" defer></script>
+{% if editing %}
+  <div class="card">{{ collection_editor }}</div>
+{% else %}
     <div class="alert alert-success" data-created hidden data-updated="{{ pick_updated|e }}"><span>{{ pick_created }}</span> <a data-open-editor aria-haspopup="dialog" class="alert-link" href="{{ list }}">{{ pick_edit }}</a></div>
     <section class="card p-3 mb-3" id="ocf-list" data-revision="{{ page_revision }}">
       <form method="get" action="index.php" class="row g-3 align-items-end">
@@ -242,8 +189,4 @@
       <div data-complete hidden>{{ batch_success }} <button class="btn btn-link" type="button">{{ batch_reload }}</button></div>
     </details>
     <script src="../extension/ocn_filters/admin/view/javascript/batch.js?v={{ batch_script }}" defer></script>
-  {% endif %}
-  </div>
-</div>
-{{ footer }}
 {% endif %}

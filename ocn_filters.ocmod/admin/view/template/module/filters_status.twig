@@ -1,0 +1,5 @@
+<label for="input-status" class="filters-status form-check form-switch form-switch-lg mb-0">
+  <input type="hidden" name="module_filters_status" value="0" form="form-module"{% if not can_default %} disabled{% endif %}/>
+  <input type="checkbox" role="switch" name="module_filters_status" id="input-status" value="1" form="form-module" class="form-check-input"{% if settings.module_filters_status %} checked{% endif %}{% if not can_default %} disabled{% endif %}/>
+  <span class="form-check-label fw-semibold">{{ entry_status }}</span>
+</label>

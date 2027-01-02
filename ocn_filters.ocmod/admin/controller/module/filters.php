@@ -165,10 +165,9 @@ class Filters extends \Opencart\System\Engine\Controller {
 		$data['save'] = $this->url->link(self::ROUTE . '.save', $token);
 		$data['back'] = $this->url->link('marketplace/extension', $token . '&type=module');
 		$data['layouts'] = $this->user->hasPermission('access', 'design/layout') ? $this->url->link('design/layout', $token) : '';
-		$data['breadcrumbs'] = [
-			['text' => $this->language->get('text_home'), 'href' => $this->url->link('common/dashboard', $token)],
-			['text' => $this->language->get('text_extension'), 'href' => $data['back']],
-			['text' => $this->language->get('heading_title'), 'href' => $this->url->link(self::ROUTE, $token)]
+		$data['parents'] = [
+			['text' => $this->language->get('text_home'), 'href' => $this->url->link('common/dashboard', $token, true)],
+			['text' => $this->language->get('text_extension'), 'href' => $this->url->link('marketplace/extension', $token . '&type=module', true)]
 		];
 
 		$this->load->model('extension/ocn_filters/kit/version');
@@ -181,11 +180,22 @@ class Filters extends \Opencart\System\Engine\Controller {
 		$data['script_revision'] = filemtime($view . 'javascript/filters.js');
 		$data['settings_history_revision'] = filemtime($view . 'javascript/kit/settings-history.js');
 
-		$data['ocn_notice'] = (require DIR_EXTENSION . 'ocn_filters/system/library/kit/notice.php')((string)$this->config->get('config_language_admin'));
+		$data['ocn_notice'] = $this->notice();
 		$data['header'] = $this->load->controller('common/header');
 		$data['column_left'] = $this->load->controller('common/column_left');
 		$data['footer'] = $this->load->controller('common/footer');
-		$this->response->setOutput($this->load->view(self::ROUTE, $data));
+		$kit = 'extension/ocn_filters/kit/';
+		$data['editor_actions'] = $this->load->view($kit . 'ui_actions', [
+			'form' => 'form-module',
+			'leading' => $this->load->view('extension/ocn_filters/module/filters_status', $data),
+			'actions' => $this->load->view('extension/ocn_filters/module/filters_actions', $data),
+			'save' => $data['can_modify'] ? $this->language->get('button_save') : '',
+			'save_close' => $data['can_modify'] ? $this->language->get('button_save_close') : ''
+		]);
+		$data['content_id'] = 'ocn-filters-editor';
+		$data['panel'] = $this->load->view(self::ROUTE, $data);
+		$data['back'] = '';
+		$this->response->setOutput($this->load->view($kit . 'ui_page', $data));
 	}
 
 	private function revision(array $settings, array $profiles, array $acl): string {
@@ -378,8 +388,7 @@ class Filters extends \Opencart\System\Engine\Controller {
 		}
 		if (($get['fragment'] ?? '') === 'editor') {
 			$this->response->addHeader('Cache-Control: no-store');
-			$data['fragment'] = true;
-			$this->response->setOutput(isset($pages[$id]) ? $this->load->view('extension/ocn_filters/module/collections',$data) : '');
+			$this->response->setOutput(isset($pages[$id]) ? $this->load->view('extension/ocn_filters/module/collection_editor', $data) : '');
 			return;
 		}
 		$view = dirname(__DIR__,2) . '/view/';
@@ -389,11 +398,37 @@ class Filters extends \Opencart\System\Engine\Controller {
 		$data['batch_script'] = filemtime($view . 'javascript/batch.js');
 		$this->document->addStyle('../extension/ocn_filters/admin/view/stylesheet/filters.css?v=' . filemtime($view . 'stylesheet/filters.css'));
 		$this->document->setTitle($this->language->get('pick_pages'));
-		$data['ocn_notice'] = (require DIR_EXTENSION . 'ocn_filters/system/library/kit/notice.php')((string)$this->config->get('config_language_admin'));
+		$data['ocn_notice'] = $this->notice();
 		$data['header'] = $this->load->controller('common/header');
 		$data['column_left'] = $this->load->controller('common/column_left');
 		$data['footer'] = $this->load->controller('common/footer');
-		$this->response->setOutput($this->load->view('extension/ocn_filters/module/collections',$data));
+		$kit = 'extension/ocn_filters/kit/';
+		$views = 'extension/ocn_filters/module/';
+		$data['header'] .= $this->load->view($kit . 'ui_assets');
+		$data['parents'] = [['text' => $this->language->get('heading_title'), 'href' => $this->url->link(self::ROUTE, $token, true)]];
+		$data['heading_title'] = $this->language->get('pick_pages');
+		$data['content_id'] = 'ocn-filters-editor';
+		$data['collection_editor'] = $this->load->view($views . 'collection_editor', $data);
+		if ($data['editing']) {
+			$data['back'] = $this->url->link($route, $query, true);
+			$data['text_back'] = $this->language->get('pick_list');
+		} else {
+			$data['back'] = $this->url->link(self::ROUTE, $token, true);
+			$data['text_back'] = $this->language->get('button_editor_back');
+			$data['collection_toolbar'] = $this->load->view($kit . 'ui_actions', [
+				'actions' => $this->load->view($views . 'collections_actions', $data)
+			]);
+			$data['dialogs'] = $this->load->view($kit . 'ui_dialog', [
+				'id' => 'ocf-create',
+				'title' => $this->language->get('pick_new'),
+				'size' => 'mobile',
+				'close_label' => $this->language->get('pick_close'),
+				'cancel_label' => $this->language->get('button_cancel'),
+				'body' => $this->load->view($views . 'collection_dialog', $data)
+			]);
+		}
+		$data['panel'] = $this->load->view($views . 'collections', $data);
+		$this->response->setOutput($this->load->view($kit . 'ui_page', $data));
 	}
 
 	public function batch(): void {
@@ -605,6 +640,16 @@ class Filters extends \Opencart\System\Engine\Controller {
 				return $valid ? [] : [$this->language->get('error_settings')];
 			}
 		] + self::HISTORY);
+	}
+
+	private function notice(): string {
+		$render = require DIR_EXTENSION . 'ocn_filters/system/library/kit/notice.php';
+		return $render((string)$this->config->get('config_language_admin'), $this->registry, self::ROUTE);
+	}
+
+	public function noticePreference(): void {
+		require_once DIR_EXTENSION . 'ocn_filters/system/library/kit/notice_preference.php';
+		\Opencart\System\Library\Extension\OcnFilters\Kit\NoticePreference::respond($this->registry, self::ROUTE);
 	}
 
 	public function release(): void {

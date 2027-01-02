@@ -1,0 +1,11 @@
+<div data-collection-dialog data-title-new="{{ pick_new|e }}" data-title-edit="{{ pick_edit|e }}">
+  <div hidden data-loading><span role="status">{{ text_loading }}</span></div>
+  <div data-editor-slot>{{ collection_editor }}</div>
+  <div class="alert alert-warning" data-discard hidden>
+    <p>{{ pick_discard }}</p>
+    <div class="ocn-ui-actions">
+      <button type="button" class="btn btn-outline-secondary" data-continue-edit>{{ pick_continue }}</button>
+      <button type="button" class="btn btn-warning" data-discard-edit>{{ pick_discard_button }}</button>
+    </div>
+  </div>
+</div>

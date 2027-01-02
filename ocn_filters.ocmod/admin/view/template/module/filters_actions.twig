@@ -1,0 +1,6 @@
+      {% if manager %}<a class="btn btn-outline-primary" data-collections href="{{ collections }}"><i class="fa-solid fa-link me-1" aria-hidden="true"></i> {{ pick_pages }}</a>{% endif %}
+      {% if can_modify %}
+        <span class="text-warning-emphasis" data-unsaved hidden>{{ text_unsaved }}</span>
+        <button type="button" class="btn btn-light" data-settings-reset data-confirm="{{ text_settings_reset|escape('html_attr') }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ button_settings_reset }}</button>
+      {% endif %}
+      <a class="btn btn-light" data-back href="{{ back }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ button_editor_back }}</a>

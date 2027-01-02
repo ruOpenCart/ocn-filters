@@ -1,27 +1,4 @@
-{{ header }}{{ column_left }}
-<div id="content">
-  {{ ocn_notice }}
-  <div class="page-header">
-    <div class="container-fluid">
-      <h1>{{ heading_title }}</h1>
-      <ol class="breadcrumb">
-        {% for crumb in breadcrumbs %}<li class="breadcrumb-item"><a href="{{ crumb.href }}">{{ crumb.text }}</a></li>{% endfor %}
-      </ol>
-    </div>
-  </div>
-  <div class="container-fluid" id="ocn-filters-editor">
-    <div class="filters-actions">
-      {% if manager %}<a class="btn btn-outline-primary me-auto" data-collections href="{{ collections }}"><i class="fa-solid fa-link me-1" aria-hidden="true"></i> {{ pick_pages }}</a>{% endif %}
-      {% if can_modify %}
-        <span class="me-auto text-warning" data-unsaved hidden>{{ text_unsaved }}</span>
-        <button type="button" class="btn btn-light" data-settings-reset data-confirm="{{ text_settings_reset|escape('html_attr') }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> {{ button_settings_reset }}</button>
-      {% endif %}
-      <a class="btn btn-light" data-back href="{{ back }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ button_editor_back }}</a>
-      {% if can_modify %}
-        <button type="submit" form="form-module" class="btn btn-outline-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> {{ button_save }}</button>
-        <button type="submit" form="form-module" class="btn btn-primary" data-close><i class="fa-solid fa-check" aria-hidden="true"></i> {{ button_save_close }}</button>
-      {% endif %}
-    </div>
+{{ editor_actions }}
     <form id="form-module" class="card" action="{{ save }}" method="post" data-failure="{{ error_request }}" data-review="{{ text_review_rules|e }}">
       <input type="hidden" name="revision" value="{{ revision }}"/>
       <input type="hidden" name="profiles" value="{{ profiles|e }}"/>
@@ -48,14 +25,7 @@
       <div class="tab-content card-body">
         <section class="tab-pane active" id="filters-general" role="tabpanel" aria-labelledby="filters-tab-general" tabindex="0">
           <fieldset{% if not can_default %} disabled{% endif %}>
-            <div class="filters-intro">
-              <div class="form-check form-switch form-switch-lg mb-0">
-                <input type="hidden" name="module_filters_status" value="0"/>
-                <input type="checkbox" role="switch" name="module_filters_status" id="input-status" value="1" class="form-check-input"{% if settings.module_filters_status %} checked{% endif %}/>
-                <label for="input-status" class="form-check-label fw-semibold">{{ entry_status }}</label>
-              </div>
-              <div class="form-text">{{ text_shared }}</div>
-            </div>
+            <p class="form-text">{{ text_shared }}</p>
             <h2>{{ text_groups }}</h2>
             <div class="filters-grid">
               {% for key in ['price','stock','brand','options','attributes','native','offers','category','warehouse','fresh','rating','reviews','tag','weight','length','width','height','counts'] %}
@@ -244,10 +214,7 @@
         <section class="tab-pane" id="filters-version" role="tabpanel" aria-labelledby="filters-tab-version" tabindex="0">{{ version_panel }}</section>
       </div>
     </form>
-  </div>
-</div>
 {% if can_modify %}
 <script src="../extension/ocn_filters/admin/view/javascript/kit/settings-history.js?v={{ settings_history_revision }}" defer></script>
 {% endif %}
 <script src="../extension/ocn_filters/admin/view/javascript/filters.js?v={{ script_revision }}" defer></script>
-{{ footer }}

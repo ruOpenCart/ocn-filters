@@ -1,57 +1,88 @@
 (() => {
   const editor = document.querySelector('#ocf-pages')
+  if (!editor) return
   const dialog = editor.closest('dialog')
   bind(editor)
   if (!dialog) return
 
+  const kit = document[Symbol.for('ocn.kit.ui.1')]
+  if (!kit) return
+  const context = dialog.querySelector('[data-collection-dialog]')
+  const title = dialog.querySelector('header h2')
+  const slot = dialog.querySelector('[data-editor-slot]')
+  const footer = dialog.querySelector('footer')
   const loading = dialog.querySelector('[data-loading]')
   const status = loading.querySelector('[role=status]')
   const loadingText = status.textContent
-  let trigger, pending, initial
+  const discard = dialog.querySelector('[data-discard]')
+  const continueEdit = discard.querySelector('[data-continue-edit]')
+  const createActions = editor.querySelector('.ocf-page-actions')
+  let pending, initial, actions, previousFocus
   const snapshot = form => new URLSearchParams(new FormData(form)).toString()
 
-  function close() {
-    const form = dialog.querySelector('form')
-    if (form?.hasAttribute('aria-busy')) return
-    if (form && snapshot(form) !== initial && !window.confirm(dialog.dataset.discard)) return
+  function restoreEditor() {
+    discard.hidden = true
+    slot.inert = false
+    if (actions) actions.hidden = false
+  }
+  continueEdit.onclick = () => {
+    restoreEditor()
+    const target = previousFocus?.isConnected ? previousFocus : slot.querySelector('select')
+    target?.focus()
+  }
+  discard.querySelector('[data-discard-edit]').onclick = () => dialog.close('discard')
+  dialog.addEventListener('ocn:dismiss', event => {
+    const form = slot.querySelector('form')
+    if (!form) return
+    if (form.hasAttribute('aria-busy')) return event.preventDefault()
+    if (snapshot(form) === initial) return
+    event.preventDefault()
+    if (!discard.hidden) return
+    previousFocus = document.activeElement
+    slot.inert = true
+    if (actions) actions.hidden = true
+    discard.hidden = false
+    continueEdit.focus()
+  })
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return
     pending?.abort()
-    dialog.close()
-    dialog.querySelector('#ocf-pages')?.remove()
+    restoreEditor()
+    actions?.remove()
+    actions = null
+    editor.querySelector('form').append(createActions)
     editor.querySelector('form').reset()
     editor.querySelector('[role=alert]').textContent = ''
-    dialog.append(editor)
+    slot.replaceChildren(editor)
     loading.hidden = true
-    trigger.focus()
-  }
+  })
 
   function show(section) {
     loading.hidden = true
-    dialog.append(section)
+    if (slot.firstElementChild !== section) slot.replaceChildren(section)
     const form = section.querySelector('form')
     initial = snapshot(form)
-    if (!dialog.open) dialog.showModal()
+    actions = section.querySelector('.ocf-page-actions')
+    footer.append(actions)
     form.elements.category.focus({preventScroll:true})
-    dialog.scrollTop = 0
+    dialog.querySelector('.ocn-ui-body').scrollTop = 0
   }
 
-  dialog.addEventListener('cancel', event => { event.preventDefault(); close() })
-  dialog.addEventListener('click', event => {
-    if (event.target.closest('[data-cancel]')) close()
-  })
   for (const link of document.querySelectorAll('[data-new], [data-open-editor]')) {
     link.addEventListener('click', async event => {
       if (!dialog.showModal || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
       event.preventDefault()
       if (dialog.open) return
-      trigger = link
-      if (link.hasAttribute('data-new')) return show(editor)
+      const create = link.hasAttribute('data-new')
+      title.textContent = create ? context.dataset.titleNew : context.dataset.titleEdit
+      if (!kit.show(dialog, link)) return
+      if (create) return show(editor)
 
       const url = new URL(link.href)
       url.searchParams.set('fragment','editor')
       editor.remove()
       status.textContent = loadingText
       loading.hidden = false
-      dialog.showModal()
       const controller = new AbortController()
       pending = controller
       try {
@@ -85,9 +116,10 @@
 
   function bind(editor) {
     const form = editor.querySelector('form')
+    const actions = editor.querySelector('.ocf-page-actions')
     const alert = form.querySelector('[role=alert]')
-    const publish = form.querySelector('[value=publish]')
-    const withdraw = form.querySelector('[value=withdraw]')
+    const publish = actions.querySelector('[value=publish]')
+    const withdraw = actions.querySelector('[value=withdraw]')
     form.addEventListener('input', () => { publish.hidden = withdraw.hidden = true })
     form.addEventListener('submit', async event => {
       event.preventDefault()
@@ -96,6 +128,8 @@
       request.set('operation', event.submitter?.value || 'save')
       request.set('language', form.elements.language.value)
       form.setAttribute('aria-busy', 'true')
+      actions.inert = true
+      alert.textContent = ''
       try {
         const response = await fetch(form.action, { method: 'POST', body: request })
         const data = await response.json()
@@ -109,6 +143,8 @@
         alert.textContent = form.dataset.failure
       } finally {
         form.removeAttribute('aria-busy')
+        actions.inert = false
+        if (alert.textContent) alert.focus()
       }
     })
   }

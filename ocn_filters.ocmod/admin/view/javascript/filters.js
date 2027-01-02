@@ -8,6 +8,7 @@
   const history = form.querySelector('[data-settings-history]')
   const copies = form.querySelector('[data-settings-backups]')
   const reset = root.querySelector('[data-settings-reset]')
+  const storefrontStatus = root.querySelector('.filters-status')
   const unsaved = root.querySelector('[data-unsaved]')
   const store = form.querySelector('[data-store]')
   store.onchange = () => { location.assign(store.value) }
@@ -489,10 +490,12 @@
     for (const panel of [history, copies]) panel.hidden = !panel.classList.contains('active')
     form.querySelector('[data-history-scope]').hidden = history.hidden && copies.hidden
   })
-  form.addEventListener('change', () => {
+  const updateDraft = () => {
     unsaved.hidden = saved === snapshot()
     message.hidden = true
-  })
+  }
+  form.addEventListener('change', updateDraft)
+  storefrontStatus.addEventListener('change', updateDraft)
   form.addEventListener('ocn:settings-reload', () => { leaving = true })
   window.addEventListener('beforeunload', event => {
     if (!leaving && !unsaved.hidden) {
@@ -510,10 +513,11 @@
     event.preventDefault()
     if (form.hasAttribute('aria-busy')) return
     const data = new FormData(form)
-    const close = event.submitter?.hasAttribute('data-close')
+    const close = event.submitter?.value === 'save_close'
     message.hidden = true
     form.setAttribute('aria-busy', 'true')
     form.inert = true
+    storefrontStatus.inert = true
     try {
       const send = () => fetch(form.action, { method: 'POST', body: data })
       let response = await send()
@@ -544,6 +548,7 @@
       message.textContent = form.dataset.failure
     } finally {
       form.inert = false
+      storefrontStatus.inert = false
       form.removeAttribute('aria-busy')
       if (!leaving) {
         message.hidden = false

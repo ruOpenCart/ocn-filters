@@ -1,19 +1,43 @@
 @import url("menu.css?v=160");
+#content:has(> #ocn-filters-editor) {
+  --filters-action: #08618a;
+  --filters-action-hover: #064966;
+  --filters-action-text: #fff;
+}
+[data-bs-theme="dark"] #content:has(> #ocn-filters-editor) {
+  --filters-action: #8cd9ff;
+  --filters-action-hover: #b9e9ff;
+  --filters-action-text: #142b38;
+}
+:is(#ocn-filters-editor, #ocf-create) .btn-primary {
+  --bs-btn-color: var(--filters-action-text);
+  --bs-btn-bg: var(--filters-action);
+  --bs-btn-border-color: var(--filters-action);
+  --bs-btn-hover-color: var(--filters-action-text);
+  --bs-btn-hover-bg: var(--filters-action-hover);
+  --bs-btn-hover-border-color: var(--filters-action-hover);
+  --bs-btn-active-color: var(--filters-action-text);
+  --bs-btn-active-bg: var(--filters-action-hover);
+  --bs-btn-active-border-color: var(--filters-action-hover);
+}
+:is(#ocn-filters-editor, #ocf-create) .btn-outline-primary {
+  --bs-btn-color: var(--filters-action);
+  --bs-btn-border-color: var(--filters-action);
+  --bs-btn-hover-color: var(--filters-action-text);
+  --bs-btn-hover-bg: var(--filters-action-hover);
+  --bs-btn-hover-border-color: var(--filters-action-hover);
+  --bs-btn-active-color: var(--filters-action-text);
+  --bs-btn-active-bg: var(--filters-action-hover);
+  --bs-btn-active-border-color: var(--filters-action-hover);
+}
 #ocn-filters-editor {
   --filters-edge: var(--bs-border-color, #dce2eb);
   --filters-tint: var(--bs-tertiary-bg, #f7f9fb);
   padding-bottom: 2rem;
   overflow-wrap: anywhere;
 }
-#ocn-filters-editor [hidden] { display: none !important; }
-#ocn-filters-editor .filters-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: end;
-  gap: .5rem;
-  margin-bottom: 1rem;
-}
+:is(#ocn-filters-editor, #ocf-create) [hidden] { display: none !important; }
+#ocn-filters-editor > .ocn-ui-actions { margin-bottom: 1rem; }
 #ocn-filters-editor .card { border-radius: .875rem; overflow: hidden; }
 #ocn-filters-editor .filters-tabs { margin: 0; gap: .25rem; padding-inline: .75rem; }
 #ocn-filters-editor .filters-tabs .nav-link {
@@ -22,20 +46,20 @@
   border: 0;
   border-bottom: 3px solid transparent;
   background: none;
+  color: var(--filters-action);
 }
 #ocn-filters-editor .filters-tabs .nav-link.active {
-  color: var(--bs-primary);
+  color: var(--filters-action);
   border-color: currentColor;
   font-weight: 600;
 }
 #ocn-filters-editor .card-body { padding: clamp(1rem, 2.5vw, 2rem); }
 #ocn-filters-editor [data-message] { margin: 1rem 1rem 0; }
 #ocn-filters-editor h2 { font-size: 1.1rem; font-weight: 600; margin-bottom: .85rem; }
-#ocn-filters-editor .filters-intro { margin-bottom: 1.5rem; }
 #ocn-filters-editor .form-check { display: flex; align-items: center; gap: .65rem; }
 #ocn-filters-editor .form-check-input { flex-shrink: 0; margin-top: 0; }
 #ocn-filters-editor .form-check-label { font-size: 1rem; }
-#ocn-filters-editor .filters-intro .form-check-label { font-size: 1.1rem; }
+#ocn-filters-editor .filters-status .form-check-label { font-size: 1.1rem; }
 #ocn-filters-editor .form-text { margin-top: .5rem; }
 #ocn-filters-editor .filters-grid {
   display: grid;
@@ -61,16 +85,32 @@
 #ocn-filters-editor .filters-placement p { max-width: 85ch; }
 @media (max-width: 575px) {
   #ocn-filters-editor .filters-tabs .nav-link { padding: .7rem .45rem; }
+  #ocn-filters-editor > .ocn-ui-actions > .ocn-ui-leading { flex-basis: 100%; }
+}
+@media (pointer: coarse), (max-width: 575px) {
+  :is(#ocn-filters-editor, #ocf-create, #content:has(> #ocn-filters-editor) > .page-header) :is(.btn, .nav-link, .filters-status) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+:is(#ocn-filters-editor, #ocf-create) :is(.btn, .nav-link, .filters-status input):focus-visible {
+  outline: 2px solid var(--filters-action);
+  outline-offset: 2px;
+}
+#ocn-filters-editor .filters-tabs .nav-link:focus-visible {
+  outline-offset: -3px;
 }
 #ocn-filters-editor fieldset, #ocn-filters-editor label, #ocn-filters-editor .filters-grid > * { min-width: 0; max-width: 100%; }
 #ocn-filters-editor [data-result] { font-weight: 600; overflow-wrap: anywhere; }
 #ocn-filters-editor [data-affected] { max-height: 12rem; overflow: auto; }
 #ocn-filters-editor summary { cursor: pointer; font-weight: 600; padding-block: .65rem; }
-#ocn-filters-editor #ocf-pages { display: block; overflow-wrap: anywhere; }
-#ocn-filters-editor #ocf-pages form { margin-inline: 0; min-width: 0; }
-#ocn-filters-editor #ocf-pages form > * { min-width: 0; padding-inline: .35rem; }
-#ocn-filters-editor #ocf-pages .form-select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
-#ocn-filters-editor #ocf-pages .btn { max-width: 100%; white-space: normal; }
+#ocf-pages { overflow-wrap: anywhere; }
+#ocf-pages form { margin-inline: 0; min-width: 0; }
+#ocf-pages form > * { min-width: 0; padding-inline: .35rem; }
+#ocf-pages .form-select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.ocf-page-actions { min-width: 0; }
+#ocf-create footer .ocf-page-actions { width: auto; }
+.ocf-page-actions .btn { max-width: 100%; white-space: normal; }
 #ocn-filters-editor #ocf-batch { display: block; min-width: 0; overflow-wrap: anywhere; }
 #ocf-batch :is(label,fieldset,select,.btn) { min-width: 0; max-width: 100%; }
 #ocf-batch .btn { white-space: normal; }
@@ -86,22 +126,7 @@
 @media (max-width: 540px) {
   #ocf-results article { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
 }
-#ocf-create {
-  width: min(54rem, calc(100vw - 1.5rem));
-  max-width: none;
-  max-height: calc(100dvh - 2rem);
-  padding: 0;
-  border: 0;
-  border-radius: .875rem;
-  color: var(--bs-body-color);
-  background: var(--bs-body-bg);
-  box-shadow: 0 1rem 4rem rgba(0,0,0,.25);
-  overscroll-behavior: contain;
-}
-#ocf-create::backdrop { background: rgba(13,25,42,.55); }
-#ocf-create .card { border: 0; }
-#ocf-create [role=alert]:empty { display: none; }
-body:has(#ocf-create[open]) { overflow: hidden; }
+#ocf-pages [role=alert]:empty, #ocf-create [role=alert]:empty { display: none; }
 .ocfv { border:1px solid var(--bs-border-color); border-radius:8px; padding:12px; }
 .ocfv summary { font-weight:600; cursor:pointer; }
 .ocfv-list { max-height:26rem; overflow:auto; }

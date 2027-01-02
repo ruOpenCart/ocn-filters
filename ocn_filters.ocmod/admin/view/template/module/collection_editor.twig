@@ -1,0 +1,36 @@
+<section class="p-3" id="ocf-pages">
+  {% if page_id %}
+    <h3 class="h5">{{ item.h1|e }}</h3>
+    <span class="badge {{ item.live ? 'bg-success' : 'bg-secondary' }}">{{ item.live ? pick_live : pick_draft }}</span>
+  {% endif %}
+      <p class="form-text">{{ pick_intro }}</p>
+      <form id="ocf-collection-form" action="{{ page_action }}" method="post" data-failure="{{ error_request|e }}" data-list="{{ list }}" class="row g-3">
+        <input type="hidden" name="revision" value="{{ page_revision }}">
+        <input type="hidden" name="id" value="{{ page_id|e }}">
+        <label class="col-md-6">{{ pick_category }}
+          <select name="category" class="form-select" required><option value=""></option>
+            {% for c in categories %}<option value="{{ c.category_id }}"{% if item.category == c.category_id or (not editing and filters.category == c.category_id) %} selected{% endif %}>{{ c.name|e }} (#{{ c.category_id }})</option>{% endfor %}
+          </select>
+        </label>
+        <label class="col-md-6">{{ pick_language }}
+          <select name="language" {% if page_id %}disabled{% endif %} class="form-select" required>
+            {% for l in page_languages %}{% if l.status %}<option value="{{ l.language_id }}"{% if item.language == l.language_id or (not editing and filters.locale == l.language_id) %} selected{% endif %}>{{ l.name|e }}</option>{% endif %}{% endfor %}
+          </select>
+        </label>
+        {% for k,max in {source:4096,slug:80,h1:180,title:180,meta:320,image:250} %}
+        <label class="{{ k == 'source' ? 'col-12' : 'col-md-6' }}">{{ _context['pick_' ~ k] }}
+          <input class="form-control" name="{{ k }}" value="{{ item[k]|default('')|e }}" maxlength="{{ max }}" {% if k != 'image' %}required{% endif %} {% if k == 'slug' %}pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="red-shirts"{% endif %}>
+        </label>
+        {% endfor %}
+        <label class="col-md-6">{{ pick_body }}<textarea class="form-control" name="body" maxlength="4000" rows="3">{{ item.body|default('')|e }}</textarea></label>
+        <label class="col-12"><input type="checkbox" class="form-check-input" name="noindex"{% if item.noindex %} checked{% endif %} value="1"> {{ pick_noindex }}</label>
+        <label class="col-12"><input type="checkbox" class="form-check-input" name="popular"{% if item.popular %} checked{% endif %} value="1"> {{ pick_popular }}</label>
+        <div class="col-12 ocn-ui-actions ocf-page-actions">
+          <a class="btn btn-outline-primary" data-open-page {% if item.url %}href="{{ item.url|e }}"{% else %}hidden{% endif %} target="_blank" rel="noopener noreferrer">{{ pick_open }}</a>
+          <button type="submit" form="ocf-collection-form" class="btn btn-primary" value="save">{{ pick_save }}</button>
+          <button type="submit" form="ocf-collection-form" class="btn btn-success" value="publish" {% if not page_id or item.live %}hidden{% endif %}>{{ pick_publish }}</button>
+          <button type="submit" form="ocf-collection-form" class="btn btn-outline-warning" value="withdraw" {% if not item.live %}hidden{% endif %}>{{ pick_withdraw }}</button>
+        </div>
+        <span role="alert" class="text-danger w-100" tabindex="-1"></span>
+      </form>
+</section>
